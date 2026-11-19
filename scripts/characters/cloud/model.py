@@ -16,7 +16,10 @@ import math
 
 from mathutils import Vector
 
-from pipeline.geometry import Part, curve, ellipse, ellipsoid, loft, mirror, superellipse
+from cloud.blade import blade
+from cloud.hair import hair
+from cloud.hardware import fittings, wheel
+from pipeline.geometry import Part, box, curve, ellipse, ellipsoid, flat, lathe, loft, mirror, superellipse
 from pipeline.scene import BoneSpec
 from pipeline.weights import along, rigid
 
@@ -122,7 +125,7 @@ def on_head(azimuth: float, elevation: float, inset: float = 0.0) -> Vector:
 
 def eye() -> tuple[Vector, Vector]:
     """Centre of the left eye, sunk a little into the face, and the direction it looks."""
-    p = on_head(21, -4, 0.05)
+    p = on_head(19, -4, 0.015)
     return p, Vector((0.18, -1, 0.02)).normalized()
 
 
@@ -145,54 +148,28 @@ def skull() -> Part:
     def back(t: float) -> float:
         return sy * shape(t) * curve([(0, 0.95), (0.4, BACK_BULGE), (1, BACK_BULGE)], t)
 
-    head = loft("skull", "head", [bottom, top], ellipse(side, front, back), 32, 22, (0, -1, 0))
+    head = loft("skull", "head", [bottom, top], ellipse(side, front, back), 28, 16, (0, -1, 0))
     return rigid(head, "head")
-
-
-LOCKS = [
-    # (azimuth, elevation, direction, length, base radius, curl). The PS1 hair is a swept mass, not a crown: a few big
-    # blunt locks sweep up and back, one dominant lock rising to his right (upper right from behind), and bangs fall
-    # over the forehead in front.
-    (-150, 58, (-0.65, 1.0, 0.95), 1.0, 0.27, (0, 1, -0.3)),
-    (165, 45, (0.15, 1.0, 0.35), 0.55, 0.26, (0, 0, -1)),
-    (-110, 30, (-0.8, 0.9, 0.4), 0.62, 0.24, (0, 1, 0.1)),
-    (115, 30, (0.75, 0.95, 0.3), 0.54, 0.23, (0, 1, 0)),
-    (15, 70, (0.25, 0.9, 0.45), 0.45, 0.22, (0, 0, -1)),
-    (40, 55, (0.5, 0.8, 0.6), 0.4, 0.21, (0, 1, 0)),
-    # Bangs over the forehead and locks framing the face.
-    (0, 46, (0.0, -0.5, -1.0), 0.36, 0.15, (0, -1, 0)),
-    (28, 48, (0.35, -0.45, -1.0), 0.34, 0.14, (0, -1, 0)),
-    (-26, 48, (-0.3, -0.45, -1.0), 0.38, 0.14, (0, -1, 0)),
-    (58, 26, (0.3, -0.4, -1.0), 0.44, 0.14, (0.4, -1, 0)),
-    (-58, 26, (-0.3, -0.4, -1.0), 0.46, 0.14, (-0.4, -1, 0)),
-]
-
-
-def lock(name: str, base: Vector, direction: Vector, length: float, radius: float, bend: Vector) -> Part:
-    """One blunt lock of hair: a curved, slightly flattened tube that narrows to a rounded tip, not a needle."""
-    d, c = direction.normalized(), bend.normalized()
-    pts = [base, base + d * length * 0.5 + c * length * 0.08, base + d * length * 0.92 + c * length * 0.3]
-    across = d.cross(c) if d.cross(c).length > 1e-3 else Vector((1, 0, 0))
-
-    def width(t: float) -> float:
-        return radius * (1 - 0.72 * t**1.2)
-
-    return loft(name, "hair", pts, ellipse(width, lambda t: width(t) * 0.72), 8, 6, across)
-
-
-def hair() -> list[Part]:
-    out = []
-    for i, (az, el, d, length, radius, bend) in enumerate(LOCKS):
-        out.append(rigid(lock(f"lock{i}", on_head(az, el, 0.12), Vector(d), length * 0.85, radius, Vector(bend)), "head"))
-    return out
 
 
 def eyes() -> list[Part]:
     centre, look = eye()
-    ball = ellipsoid("eye", "eye", centre, (0.035, 0.062, 0.07), axis=look, around=12, along=6)
+    ball = ellipsoid("eye", "eye", centre, (0.046, 0.090, 0.066), axis=look, around=14, along=7)
+    for vertex in ball.verts:
+        dx = vertex.x - centre.x
+        dz = vertex.z - centre.z
+        vertex.z = centre.z + dz * (0.68 if dz > 0 else 1) + dx * 0.21
     ball.outline = False
     left = rigid(ball, "eye.L")
     return [left, mirror(left, "eye.R")]
+
+
+def features() -> list[Part]:
+    ear = ellipsoid("ear", "ear", HEAD_CENTRE + Vector((0.436, -0.015, -0.058)), (0.066, 0.078, 0.112), axis=(1, -0.12, 0.18), around=10, along=6)
+    rigid(ear, "head")
+    nose = ellipsoid("nose", "skin", HEAD_CENTRE + Vector((0, -0.395, -0.094)), (0.05, 0.041, 0.042), axis=(0, -1, -0.35), around=8, along=4)
+    nose.outline = False
+    return [ear, mirror(ear, "ear.R"), rigid(nose, "head")]
 
 
 def torso() -> list[Part]:
@@ -200,7 +177,7 @@ def torso() -> list[Part]:
     path = [crouched(p) for p in ((0, 0.4, 1.12), (0, 0.36, 1.32), (0, 0.3, 1.6), (0, 0.22, 1.86), (0, 0.16, 2.1))]
     rx = [(0, 0.22), (0.12, 0.27), (0.32, 0.25), (0.62, 0.3), (0.8, 0.26), (0.9, 0.12), (1, 0.1)]
     front = [(0, 0.2), (0.12, 0.22), (0.32, 0.2), (0.62, 0.23), (0.8, 0.2), (0.9, 0.11), (1, 0.1)]
-    body = loft("torso", "torso", path, ellipse(lambda t: curve(rx, t), lambda t: curve(front, t)), 20, 16, (0, -1, 0))
+    body = loft("torso", "torso", path, ellipse(lambda t: curve(rx, t), lambda t: curve(front, t)), 16, 11, (0, -1, 0))
     along(body, [("hips", 0), ("chest", 0.4), ("neck", 0.88)], 0.08)
     return [body]
 
@@ -227,8 +204,36 @@ def arms() -> list[Part]:
 
 def pauldron() -> list[Part]:
     """The round SOLDIER pauldron, on his left shoulder only."""
-    shell = ellipsoid("pauldron", "pauldron", crouched((0.37, 0.18, 1.94)), (0.2, 0.24, 0.22), axis=leaned(Vector((1, 0, 0.35))), around=14, along=8)
-    return [rigid(shell, "arm.L")]
+    center = crouched((0.365, 0.18, 1.92))
+    axis = leaned(Vector((0.62, 0, 0.83))).normalized()
+    shell = lathe(
+        "pauldron",
+        "pauldron",
+        center,
+        axis,
+        [
+            (-0.115, 0),
+            (-0.115, 0.202),
+            (-0.085, 0.221),
+            (-0.056, 0.235),
+            (-0.024, 0.232),
+            (-0.010, 0.218),
+            (0.05, 0.211),
+            (0.117, 0.169),
+            (0.171, 0.094),
+            (0.18, 0),
+        ],
+        18,
+    )
+    studs = []
+    tangent = axis.cross(Vector((0, 1, 0))).normalized()
+    for i in range(4):
+        a = math.tau * i / 4 + 0.45
+        radial = tangent * math.cos(a) + axis.cross(tangent) * math.sin(a)
+        fastener = lathe(f"pauldron_stud{i}", "chrome", center + radial * 0.212 + axis * 0.031, radial, [(0, 0), (0, 0.032), (0.018, 0.026), (0.018, 0)], 6)
+        fastener.outline = False
+        studs.append(rigid(fastener, "arm.L"))
+    return [rigid(shell, "arm.L"), *studs]
 
 
 def strap() -> list[Part]:
@@ -246,6 +251,7 @@ def strap() -> list[Part]:
         (0, -1, 0),
         caps=(False, False),
     )
+    belt.outline = False
     belt.closed = False
     return [band, rigid(belt, "hips")]
 
@@ -256,8 +262,8 @@ def legs() -> list[Part]:
         "trousers",
         [J["hip"], (0.38, 0.1, 1.18), J["knee"], (0.57, -0.1, 0.9), J["ankle"]],
         ellipse(lambda t: curve([(0, 0.15), (0.45, 0.15), (0.6, 0.16), (1, 0.13)], t), lambda t: curve([(0, 0.15), (0.45, 0.15), (0.6, 0.16), (1, 0.13)], t)),
-        12,
-        14,
+        10,
+        11,
         (0, 0, 1),
     )
     along(leg, [("thigh.L", 0), ("shin.L", 0.5)], 0.08)
@@ -266,8 +272,8 @@ def legs() -> list[Part]:
         "boot",
         [(0.58, -0.04, 0.8), (0.58, -0.06, 0.6), (0.58, -0.2, 0.48), (0.58, -0.42, 0.47)],
         ellipse(lambda t: curve([(0, 0.15), (0.3, 0.135), (0.7, 0.12), (1, 0.1)], t), lambda t: curve([(0, 0.15), (0.3, 0.13), (0.7, 0.1), (1, 0.08)], t)),
-        12,
         10,
+        8,
         (0, -1, 0),
     )
     along(boot, [("shin.L", 0), ("foot.L", 0.3)], 0.1)
@@ -278,44 +284,15 @@ def legs() -> list[Part]:
 def sword() -> list[Part]:
     g, d = SWORD_GUARD, SWORD_DIR
 
-    def width(t: float) -> float:
-        return curve([(0, 0.21), (0.84, 0.205), (1, 0.07)], t)
-
-    # The tip is cut on a slant: the rings narrow toward the back edge.
-    blade = loft(
-        "blade",
-        "blade",
-        [g + d * 0.04, g + d * BLADE],
-        superellipse(width, lambda t: 0.055, 5, lambda t: 0.21 - width(t)),
-        10,
-        8,
-        # The flat turns a little toward his left, so the broad blade still reads from the side.
-        (0.6, 1, 0),
-    )
-    guard = loft("guard", "hilt", [g - d * 0.02, g + d * 0.06], superellipse(lambda t: 0.25, lambda t: 0.06, 5), 10, 1, (0, 1, 0))
+    steel = blade(g, d, BLADE)
+    guard = box("guard", "hilt", g - d * 0.018, g + d * 0.066, 0.269, 0.077, around=12, up_hint=(0.55, 1, 0.12))
     grip = loft("grip", "grip", [g - d * 0.02, g - d * 0.3], ellipse(lambda t: 0.042, lambda t: 0.042), 8, 6, (0, 1, 0))
     pommel = ellipsoid("pommel", "hilt", g - d * 0.33, (0.05, 0.06, 0.06), axis=-d, around=8, along=4)
     pommel.outline = False
-    return [rigid(p, "sword") for p in (blade, guard, grip, pommel)]
+    return [rigid(p, "sword") for p in (steel, guard, grip, pommel)]
 
 
 # Bike ------------------------------------------------------------------------------------------------------------
-
-
-def wheel(name: str, axle: Vector, radius: float, width: float, bone: str) -> Part:
-    """A fat tyre around a hub: a loft along the axle whose rings swell to the tread and close over the hub."""
-    w = width / 2
-    shape = [(0, 0.66), (0.14, 0.9), (0.3, 1.0), (0.7, 1.0), (0.86, 0.9), (1, 0.66)]
-    tyre = loft(
-        name,
-        "tyre",
-        [axle - Vector((w, 0, 0)), axle + Vector((w, 0, 0))],
-        ellipse(lambda t: radius * curve(shape, t), lambda t: radius * curve(shape, t)),
-        22,
-        8,
-        (0, 0, 1),
-    )
-    return rigid(tyre, bone)
 
 
 def fender(name: str, axle: Vector, radius: float, start: float, end: float, width: float, skin: str, bone: str) -> Part:
@@ -344,8 +321,8 @@ def tube(
 
 def bike() -> list[Part]:
     parts = [
-        wheel("wheel_front", FRONT_AXLE, FRONT_RADIUS, 0.4, "wheel_front"),
-        wheel("wheel_rear", REAR_AXLE, REAR_RADIUS, 0.5, "wheel_rear"),
+        wheel("wheel_front", FRONT_AXLE, FRONT_RADIUS, 0.42),
+        wheel("wheel_rear", REAR_AXLE, REAR_RADIUS, 0.55),
         fender("fender_front", FRONT_AXLE, FRONT_RADIUS + 0.08, -80, 30, 0.36, "fender", "fork"),
         fender("fender_rear", REAR_AXLE, REAR_RADIUS + 0.08, -15, 105, 0.44, "fender", "bike"),
     ]
@@ -353,13 +330,15 @@ def bike() -> list[Part]:
     cowl = loft(
         "cowl",
         "cowl",
-        [(0, -1.92, 1.06), (0, -1.8, 1.5), (0, -1.66, 1.94)],
-        superellipse(lambda t: curve([(0, 0.22), (1, 0.3)], t), lambda t: curve([(0, 0.18), (0.5, 0.2), (1, 0.16)], t), 3.5),
+        [(0, -1.92, 1.08), (0, -1.83, 1.52), (0, -1.65, 1.93)],
+        superellipse(
+            lambda t: curve([(0, 0.188), (0.19, 0.227), (0.69, 0.30), (0.87, 0.302), (1, 0.25)], t), lambda t: curve([(0, 0.18), (0.5, 0.2), (1, 0.16)], t), 3.5
+        ),
         12,
         10,
         (0, -1, 0),
     )
-    tank = ellipsoid("tank", "tank", (0, -0.78, 1.22), (0.82, 0.3, 0.22), axis=(0, -1, 0.16), around=16, along=10)
+    tank = ellipsoid("tank", "tank", (0, -0.78, 1.22), (0.82, 0.3, 0.22), axis=(0, -1, 0.16), around=16, along=8)
     seat = loft(
         "seat",
         "seat",
@@ -374,13 +353,11 @@ def bike() -> list[Part]:
         "engine",
         [(0, -1.1, 0.8), (0, -0.3, 0.74), (0, 0.6, 0.84)],
         superellipse(lambda t: curve([(0, 0.26), (0.4, 0.32), (1, 0.26)], t), lambda t: curve([(0, 0.26), (0.5, 0.34), (1, 0.28)], t), 3),
-        14,
-        10,
+        12,
+        6,
         (0, 0, 1),
     )
-    light = loft("taillight", "light", [(0, 2.18, 1.08), (0, 2.26, 1.02)], superellipse(lambda t: 0.16, lambda t: 0.05, 4), 8, 1, (0, 0, 1))
-    light.outline = False
-    parts += [rigid(cowl, "bike"), rigid(tank, "bike"), rigid(seat, "bike"), rigid(engine, "bike"), rigid(light, "bike")]
+    parts += [rigid(flat(cowl, 12), "bike"), rigid(tank, "bike"), rigid(seat, "bike"), rigid(engine, "bike"), *fittings()]
     parts += [
         tube("bars", "metal", [(0.6, -0.54, 1.62), (0.3, -0.64, 1.67), (0, -0.7, 1.66), (-0.3, -0.64, 1.67), (-0.6, -0.54, 1.62)], 0.035, "bike", 6, 12),
         tube("riser", "metal", [(0, -1.58, 1.5), (0, -1.1, 1.66), (0, -0.7, 1.66)], 0.05, "bike", 6, 6),
@@ -388,15 +365,28 @@ def bike() -> list[Part]:
         tube("downtube", "metal", [(0, -1.62, 1.5), (0, -1.5, 1.1), (0, -1.12, 0.78)], 0.11, "bike", 10, 6, (0, -1, 0)),
     ]
     left = [
-        tube("fork_leg", "chrome", [(0.16, -1.6, 1.42), (0.18, -2.02, 0.46)], 0.05, "fork", 8, 4, (0, -1, 0)),
-        tube("swingarm", "metal", [(0.2, 0.4, 0.68), (0.28, 1.2, 0.58), (0.3, 1.84, 0.5)], 0.055, "bike", 8, 6),
-        tube("exhaust", "metal", [(0.24, -0.7, 0.56), (0.32, 0.0, 0.5), (0.38, 0.9, 0.6), (0.39, 1.4, 0.68)], 0.06, "bike", 8, 10),
-        tube("muffler", "metal", [(0.39, 1.35, 0.67), (0.41, 2.18, 0.78)], 0.1, "bike", 10, 4, (0, 0, 1)),
-        rigid(ellipsoid("side_cover", "panel", (0.34, 1.4, 0.92), (0.55, 0.13, 0.26), axis=(0, 1, 0.15), around=12, along=8), "bike"),
+        tube("fork_leg", "chrome", [(0.209, -1.6, 1.42), (0.209, -2.02, 0.46)], 0.05, "fork", 8, 1, (0, -1, 0)),
+        tube("swingarm", "metal", [(0.2, 0.4, 0.68), (0.28, 1.2, 0.58), (0.3, 1.84, 0.5)], 0.055, "bike", 7, 3),
+        tube("exhaust", "metal", [(0.24, -0.7, 0.56), (0.32, 0.0, 0.5), (0.38, 0.9, 0.6), (0.39, 1.4, 0.68)], 0.06, "bike", 8, 6),
+        rigid(
+            loft(
+                "side_cover",
+                "panel",
+                [(0.22, 0.43, 0.91), (0.27, 1.02, 0.98), (0.26, 1.64, 1.05), (0.16, 2.15, 1.08)],
+                superellipse(
+                    lambda t: curve([(0, 0.04), (0.3, 0.121), (0.75, 0.091), (1, 0.044)], t),
+                    lambda t: curve([(0, 0.065), (0.25, 0.188), (0.65, 0.147), (1, 0.064)], t),
+                    2.6,
+                ),
+                10,
+                8,
+            ),
+            "bike",
+        ),
         tube("peg", "metal", [(0.2, -0.08, 0.52), (0.52, -0.08, 0.52)], 0.04, "bike", 6, 2, (0, -1, 0)),
     ]
     return parts + left + [mirror(p, p.name + ".R") for p in left]
 
 
 def parts(spec: dict[str, BoneSpec]) -> list[Part]:
-    return [skull(), *hair(), *eyes(), *torso(), *arms(), *pauldron(), *strap(), *legs(), *sword(), *bike()]
+    return [skull(), *hair(HEAD_CENTRE), *features(), *eyes(), *torso(), *arms(), *pauldron(), *strap(), *legs(), *sword(), *bike()]
