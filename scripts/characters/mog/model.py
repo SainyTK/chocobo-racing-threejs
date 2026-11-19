@@ -1,7 +1,7 @@
 """Mog on the Mog-Mobile R2, after the PS1 Chocobo Racing (1999) in-game model and the official model sheet.
 
 A white moogle standing on a kick scooter: a big round head with small pointed ears, cheek tufts, closed eyes, a big
-pinkish red nose and a red-orange pom-pom on a thin antenna, a blue neckerchief, small dark red bat wings, short arms
+pinkish red nose and a red-orange pom-pom on a thin antenna, a red neckerchief, small dark red bat wings, short arms
 on the handlebar grips and stubby legs on the deck. The scooter has a long blue deck with a red and white panel, a
 black rear wheel, a small front wheel under a blue mudguard, a thin stem with a T handlebar and a copper horn, and two
 orange batteries standing behind Mog.
@@ -17,9 +17,11 @@ import math
 
 from mathutils import Vector
 
-from pipeline.geometry import Part, claw, ellipse, ellipsoid, line, loft, mirror, patch, sag, spline, superellipse, thicken
+from pipeline.geometry import Part, claw, ellipse, ellipsoid, lathe, line, loft, mirror, patch, polyline, sag, spline, superellipse, thicken
 from pipeline.scene import BoneSpec
 from pipeline.weights import along, rigid
+
+from .running_gear import guard, wheel
 
 DECK_TOP, DECK_FRONT, DECK_BACK, DECK_HALF_WIDTH = 0.5, -0.98, 1.08, 0.36
 FRONT_WHEEL = (Vector((0, -1.24, 0.25)), 0.25, 0.18)
@@ -46,7 +48,7 @@ WING_ROOT = Vector((0.2, 0.52, 1.52))
 WING_FINGERS = (Vector((0.74, 0.88, 1.88)), Vector((0.9, 0.86, 1.54)), Vector((0.62, 0.78, 1.26)))
 """The bat wing's root on the upper back and its three finger tips, spread out to the side behind the batteries."""
 ANTENNA = (Vector((0, 0.08, 3.16)), Vector((0, 0.14, 3.32)), Vector((0, 0.22, 3.46)))
-POM_RADIUS = 0.13
+POM_RADIUS = 0.15
 NOSE, NOSE_RADIUS = Vector((0, -0.8, 2.24)), 0.21
 MOUTH = Vector((0, -0.62, 1.93))
 SCARF_Z = 1.82
@@ -109,21 +111,30 @@ def head_parts() -> list[Part]:
     """Head, nose, mouth, closed eyes, ears, cheek tufts, antenna and pom-pom."""
     skull = loft(
         "head",
-        "fur",
+        "face",
         [(0, HEAD_CENTRE.y, HEAD_BOTTOM), (0, HEAD_CENTRE.y, HEAD_TOP)],
         lambda t, a: (spline(HEAD_WIDTH, t) * math.cos(a), spline(HEAD_DEPTH, t) * math.sin(a)),
-        34,
-        26,
+        32,
+        22,
         (0, -1, 0),
     )
-    nose = ellipsoid("nose", "nose", NOSE, (NOSE_RADIUS * 0.92, NOSE_RADIUS, NOSE_RADIUS * 0.96), axis=(0, -1, 0), around=18, along=12)
-    mouth = ellipsoid("mouth", "mouth", MOUTH, (0.05, 0.08, 0.05), axis=(0, -1, 0), around=12, along=6)
+    nose = ellipsoid("nose", "nose", NOSE, (NOSE_RADIUS * 0.77, NOSE_RADIUS * 1.07, NOSE_RADIUS * 0.89), axis=(0, -1, 0), around=18, along=12)
+    mouth = loft(
+        "mouth",
+        "mouth",
+        [on_face(x, 1.963 + 0.027 * (x / 0.094) ** 2, 0.012) for x in (-0.094, -0.05, 0, 0.05, 0.094)],
+        ellipse(lambda t: 0.012 + 0.017 * math.sin(math.pi * t), lambda t: 0.012),
+        8,
+        8,
+        (0, -1, 0),
+    )
     mouth.outline = False
-    stalk = loft("antenna", "antenna", ANTENNA, ellipse(lambda t: 0.03 - 0.008 * t, lambda t: 0.03 - 0.008 * t), 8, 8, (0, -1, 0))
+    stalk_path = [ANTENNA[0], ANTENNA[1] - Vector((0, 0.04, 0)), ANTENNA[-1] - Vector((0, 0.122, 0))]
+    stalk = loft("antenna", "antenna", stalk_path, ellipse(lambda t: 0.03 - 0.008 * t, lambda t: 0.03 - 0.008 * t), 8, 8, (0, -1, 0))
     pom = ellipsoid(
         "pom",
         "pom",
-        ANTENNA[-1] + Vector((0, 0.03, POM_RADIUS * 0.8)),
+        stalk_path[-1] + Vector((0, -0.013, 0.084)),
         (POM_RADIUS, POM_RADIUS, POM_RADIUS),
         axis=(0, 0, 1),
         around=16,
@@ -137,8 +148,8 @@ def head_parts() -> list[Part]:
 
 def eye() -> Part:
     """A closed eye: a thin dark arc bowed upward, lying on the face."""
-    pts = [on_face(0.12 + 0.36 * k, 2.5 + 0.075 * math.sin(math.pi * k) - 0.03 * k, 0.012) for k in (0, 0.25, 0.5, 0.75, 1)]
-    arc = loft("eye", "eye", pts, ellipse(lambda t: 0.028, lambda t: 0.022), 8, 10, (0, -1, 0))
+    pts = [on_face(0.116 + 0.388 * k, 2.484 + 0.092 * math.sin(math.pi * k) - 0.017 * k, 0.014) for k in (0, 0.25, 0.5, 0.75, 1)]
+    arc = loft("eye", "eye", pts, ellipse(lambda t: 0.009 + 0.022 * math.sin(math.pi * t) ** 0.55, lambda t: 0.016), 8, 10, (0, -1, 0))
     arc.outline = False
     return arc
 
@@ -147,7 +158,15 @@ def ear() -> Part:
     """A small pointed cat ear at the upper corner of the head, leaning out and a little back."""
     a = 0.12
     base = head_point(0.86, a) - Vector((0.08, 0, 0.04))
-    return claw("ear", "fur", base, (0.62, 0.12, 1), 0.38, 0.18, curl=(0.3, 0.2, -0.2), around=10)
+    return loft(
+        "ear",
+        "ear",
+        [base, base + Vector((0.105, 0.018, 0.205)), base + Vector((0.28, 0.065, 0.36))],
+        ellipse(lambda t: 0.008 + 0.184 * (1 - t) ** 0.84, lambda t: 0.006 + 0.121 * (1 - t)),
+        12,
+        7,
+        (0, -1, 0),
+    )
 
 
 def cheek_tufts() -> list[Part]:
@@ -166,19 +185,18 @@ def body_parts() -> list[Part]:
         "fur",
         [(0, BODY_Y, BODY_BOTTOM), (0, BODY_Y, BODY_TOP)],
         lambda t, a: (spline(BODY_WIDTH, t) * math.cos(a), spline(BODY_DEPTH, t) * math.sin(a)),
-        26,
-        16,
+        24,
+        15,
         (0, -1, 0),
     )
     along(body, [("hips", 0), ("chest", 0.55)], 0.12)
     ring = loft(
         "scarf",
         "scarf",
-        # Only the front half shows: from behind the original shows no blue, so the band tucks under the cheeks.
         [(0.0, BODY_Y - 0.56, SCARF_Z), (0.44, BODY_Y - 0.34, SCARF_Z + 0.02), (0.58, BODY_Y + 0.02, SCARF_Z + 0.06)],
         ellipse(lambda t: 0.07 - 0.03 * t, lambda t: 0.13 - 0.05 * t),
         10,
-        12,
+        8,
         (0, 0, 1),
         caps=(False, True),
     )
@@ -186,8 +204,8 @@ def body_parts() -> list[Part]:
     tail = loft(
         "scarf_tail",
         "scarf",
-        [(0.04, BODY_Y - 0.64, SCARF_Z - 0.08), (0.12, BODY_Y - 0.66, SCARF_Z - 0.22), (0.2, BODY_Y - 0.62, SCARF_Z - 0.34)],
-        ellipse(lambda t: 0.09 - 0.03 * t, lambda t: 0.025),
+        [(0.036, BODY_Y - 0.64, SCARF_Z - 0.065), (0.106, BODY_Y - 0.66, SCARF_Z - 0.176), (0.176, BODY_Y - 0.61, SCARF_Z - 0.27)],
+        ellipse(lambda t: 0.018 + 0.063 * math.sin(math.pi * t) + 0.03 * (1 - t), lambda t: 0.033 - 0.019 * t),
         8,
         6,
         (0, -1, 0),
@@ -204,7 +222,7 @@ def body_parts() -> list[Part]:
     )
     along(arm, [("arm.L", 0), ("forearm.L", 0.5)], 0.12)
     paw = ellipsoid("paw", "fur", PAW + Vector((0, -0.04, 0.02)), (0.23, 0.2, 0.17), axis=(0.1, -1, 0.15), around=14, along=8)
-    leg = loft("leg", "fur", [HIP, HIP.lerp(ANKLE, 0.5), ANKLE], ellipse(lambda t: 0.2 - 0.02 * t, lambda t: 0.2 - 0.02 * t), 12, 6, (0, -1, 0))
+    leg = loft("leg", "fur", [HIP, HIP.lerp(ANKLE, 0.5), ANKLE], ellipse(lambda t: 0.2 - 0.02 * t, lambda t: 0.2 - 0.02 * t), 12, 4, (0, -1, 0))
     foot = ellipsoid("foot", "fur", ANKLE + Vector((0, -0.1, -0.04)), (0.3, 0.2, 0.13), axis=(0, -1, 0), around=14, along=8)
     left = [*scarf, arm, rigid(paw, "forearm.L"), rigid(leg, "leg.L"), rigid(foot, "leg.L"), *wing_parts()]
     return [body, rigid(knot, "scarf")] + left + [mirror(p, p.name + ".R") for p in left]
@@ -214,54 +232,26 @@ def wing_parts() -> list[Part]:
     """A small bat wing: two membrane panels with scalloped edges between three fingers, and a bony top edge."""
     root = WING_ROOT
     f1, f2, f3 = WING_FINGERS
-    sheets = [
-        patch("wing_a", "wing", (line(root, f1), sag(f1, f2, 0.12, root), line(root, f2), line(root, root)), 6, 5),
-        patch("wing_b", "wing", (line(root, f2), sag(f2, f3, 0.1, root), line(root, f3), line(root, root)), 6, 5),
-    ]
-    parts = []
-    for sheet in sheets:
-        top, bottom = thicken(sheet, 0.04, "wing", "wing", (0, 1, 0.2))
-        parts += [rigid(top, "wing.L"), rigid(bottom, "wing.L")]
-    edge = loft(
-        "wing_edge", "wing_bone", [root, root.lerp(f1, 0.5) + Vector((0, 0, 0.04)), f1], ellipse(lambda t: 0.045 - 0.03 * t, lambda t: 0.045 - 0.03 * t), 8, 6
-    )
-    return [*parts, rigid(edge, "wing.L")]
+    f1 = f1 + Vector((0.036, 0.015, 0.026))
+    f2 = f2 + Vector((0.053, 0.024, 0.0))
+    leading = [root, root.lerp(f1, 0.58) + Vector((-0.025, 0, 0.09)), f1]
+    upper, lower = sag(f1, f2, 0.146, root), sag(f2, f3, 0.126, root)
 
+    def scallops(v: float) -> Vector:
+        return upper(2 * v) if v < 0.5 else lower(2 * v - 1)
 
-# The Mog-Mobile R2.
-
-
-def wheel(name: str, centre: Vector, r: float, width: float, bone: str) -> list[Part]:
-    """A black tyre lofted across its axle, with a silver hub on each side."""
-    tyre = loft(
-        name,
-        "tyre",
-        [centre - Vector((width / 2, 0, 0)), centre + Vector((width / 2, 0, 0))],
-        lambda t, a: (r * (0.88 + 0.12 * math.sin(math.pi * t) ** 0.5) * math.cos(a), r * (0.88 + 0.12 * math.sin(math.pi * t) ** 0.5) * math.sin(a)),
-        18,
-        4,
-        (0, 0, 1),
-    )
-    out = [rigid(tyre, bone)]
-    for s in (1, -1):
-        hub = loft(
-            f"{name}_hub{s}",
-            "metal",
-            [centre + Vector((s * (width / 2 - 0.01), 0, 0)), centre + Vector((s * (width / 2 + 0.02), 0, 0))],
-            ellipse(lambda t: r * 0.42, lambda t: r * 0.42),
-            12,
-            1,
-            (0, 0, 1),
-        )
-        hub.outline = False
-        out.append(rigid(hub, bone))
-    return out
-
-
-def guard(name: str, centre: Vector, r: float, width: float, start: float, end: float) -> Part:
-    """A mudguard arching over a wheel from angle `start` to `end` (0 is the back, pi / 2 the top)."""
-    pts = [centre + Vector((0, math.cos(a) * (r + 0.08), math.sin(a) * (r + 0.08))) for a in (start + (end - start) * k / 6 for k in range(7))]
-    return loft(name, "guard", pts, superellipse(lambda t: width / 2 + 0.06, lambda t: 0.045), 12, 12, (1, 0, 0))
+    sheet = patch("wing", "wing", (polyline(leading), scallops, line(root, f3), line(root, root)), 6, 10)
+    for point, (u, v) in zip(sheet.verts, sheet.params, strict=True):
+        point.y += 0.052 * math.sin(math.pi * u) * math.cos(2 * math.pi * v) ** 2
+    parts = list(thicken(sheet, 0.036, "wing", "wing", (0, 1, 0.2)))
+    for face in parts:
+        face.outline = False
+        for i, (u, v) in enumerate(face.params):
+            if u in (0, 1) or v in (0, 1):
+                face.verts[i] = sheet.verts[i].copy()
+    edge = loft("wing_edge", "wing_bone", leading, ellipse(lambda t: 0.043 - 0.036 * t, lambda t: 0.043 - 0.036 * t), 8, 7)
+    parts.append(edge)
+    return [rigid(part, "wing.L") for part in parts]
 
 
 def scooter_parts() -> list[Part]:
@@ -271,76 +261,88 @@ def scooter_parts() -> list[Part]:
         [(0, DECK_BACK, DECK_TOP - 0.07), (0, 0.04, DECK_TOP - 0.07), (0, DECK_FRONT, DECK_TOP - 0.07)],
         superellipse(lambda t: DECK_HALF_WIDTH * (1 - 0.12 * max(0.0, t - 0.75) * 4), lambda t: 0.075, power=5),
         20,
-        14,
+        8,
         (0, 0, 1),
     )
     fw, fr, fwid = FRONT_WHEEL
     rw, rr, rwid = REAR_WHEEL
-    rear_guard = guard("rear_guard", rw, rr, rwid, 0.25, 2.3)
-    front_guard = guard("front_guard", fw, fr, fwid, 0.6, 2.9)
-    stem = loft("stem", "metal", [STEM_BASE, STEM_BASE.lerp(STEM_TOP, 0.5), STEM_TOP], ellipse(lambda t: 0.05, lambda t: 0.05), 10, 6, (0, -1, 0))
-    joint = ellipsoid("stem_joint", "metal", STEM_BASE + Vector((0, 0, 0.06)), (0.09, 0.09, 0.09), axis=(0, 0, 1), around=12, along=6)
-    collar = ellipsoid("stem_collar", "metal", STEM_TOP + Vector((0, 0, -0.04)), (0.08, 0.08, 0.08), axis=(0, 0, 1), around=12, along=6)
+    rear_guard = guard("rear_guard", rw, rr, rwid, 0.86, 2.52)
+    front_guard = guard("front_guard", fw, fr, fwid, 0.65, 2.76)
+    stem_axis = (STEM_TOP - STEM_BASE).normalized()
+    stem = lathe("stem", "metal", STEM_BASE, stem_axis, [(0, 0), (0, 0.053), (0.44, 0.053), (0.465, 0.042), (1.04, 0.042), (1.04, 0)], 12)
+    joint = lathe("head_tube", "guard", STEM_BASE, stem_axis, [(-0.05, 0), (-0.05, 0.066), (-0.034, 0.083), (0.139, 0.077), (0.155, 0.063), (0.155, 0)], 12)
+    collar = lathe("bar_clamp", "metal", STEM_TOP, stem_axis, [(-0.104, 0), (-0.104, 0.059), (-0.083, 0.069), (0.025, 0.073), (0.046, 0.056), (0.046, 0)], 12)
     bar_pts = [Vector((x, STEM_TOP.y + 0.01 * abs(x), STEM_TOP.z - 0.02 + 0.06 * x * x)) for x in (-GRIP_X[1], -0.5, 0.0, 0.5, GRIP_X[1])]
-    bar = loft("handlebar", "metal", bar_pts, ellipse(lambda t: 0.04, lambda t: 0.04), 8, 16, (0, 0, 1))
+    bar = loft("handlebar", "metal", bar_pts, ellipse(lambda t: 0.04, lambda t: 0.04), 8, 8, (0, 0, 1))
     grip_pts = [Vector((x, STEM_TOP.y + 0.01 * x, STEM_TOP.z - 0.02 + 0.06 * x * x)) for x in GRIP_X]
     grip = loft("grip", "grip", grip_pts, ellipse(lambda t: 0.07, lambda t: 0.07), 10, 3, (0, 0, 1))
-    horn = loft(
+    horn_root = STEM_TOP + Vector((0, 0.04, -0.092))
+    horn_axis = Vector((0.18, -1, 0.15)).normalized()
+    horn = lathe(
         "horn",
         "horn",
-        [STEM_TOP + Vector((0, -0.04, -0.12)), STEM_TOP + Vector((0, -0.22, -0.1)), STEM_TOP + Vector((0, -0.4, -0.06))],
-        ellipse(lambda t: 0.035 + 0.1 * t**2.5, lambda t: 0.035 + 0.1 * t**2.5),
-        14,
-        8,
-        (0, 0, 1),
-        caps=(True, True),
+        horn_root,
+        horn_axis,
+        [
+            (-0.045, 0),
+            (-0.045, 0.04),
+            (0.14, 0.031),
+            (0.23, 0.048),
+            (0.32, 0.104),
+            (0.35, 0.131),
+            (0.365, 0.133),
+            (0.368, 0.116),
+            (0.285, 0.065),
+            (0.206, 0.014),
+            (0.206, 0),
+        ],
+        16,
     )
-    bulb = ellipsoid("horn_bulb", "bulb", STEM_TOP + Vector((0, 0.02, 0.1)), (0.09, 0.08, 0.08), axis=(0, 0, 1), around=12, along=6)
+    bulb = ellipsoid("horn_bulb", "bulb", horn_root - horn_axis * 0.104, (0.108, 0.077, 0.084), axis=-horn_axis, around=12, along=7)
     fork = loft(
         "fork",
         "metal",
-        [STEM_BASE + Vector((0.11, 0, 0)), fw + Vector((0.11, 0.04, 0.12)), fw + Vector((0.11, 0, 0))],
-        ellipse(lambda t: 0.03, lambda t: 0.03),
+        [STEM_BASE - Vector((0, 0, 0.025)), STEM_BASE + Vector((0.091, -0.03, -0.022)), fw + Vector((0.122, 0.077, 0.108)), fw + Vector((0.122, 0, 0))],
+        ellipse(lambda t: 0.046 - 0.014 * t, lambda t: 0.041 - 0.014 * t),
         8,
         6,
         (0, -1, 0),
     )
-    battery = loft(
-        "battery",
-        "battery",
-        [(BATTERY_X, BATTERY_Y, DECK_TOP - 0.02), (BATTERY_X, BATTERY_Y, BATTERY_TOP)],
-        ellipse(lambda t: BATTERY_RADIUS, lambda t: BATTERY_RADIUS),
-        16,
+    dropout = loft(
+        "rear_stay",
+        "guard",
+        [(0.23, DECK_BACK - 0.24, DECK_TOP - 0.075), (0.20, DECK_BACK - 0.02, DECK_TOP - 0.088), rw + Vector((0.157, 0, 0))],
+        superellipse(lambda t: 0.025, lambda t: 0.048 - 0.012 * t),
         8,
-        (0, 1, 0),
+        4,
     )
-    terminal = loft(
+    cell_base = (BATTERY_X, BATTERY_Y, DECK_TOP - 0.015)
+    height = BATTERY_TOP - cell_base[2]
+    cell_profile = [(0, 0), (0, 0.83), (0.045, 1), (0.095, 1), (0.115, 0.95), (0.825, 0.95), (0.846, 1), (0.912, 1), (0.946, 0.92), (1, 0.80), (1, 0)]
+    battery = lathe("battery", "battery", cell_base, (0, 0, 1), [(t * height, r * BATTERY_RADIUS) for t, r in cell_profile], 18)
+    terminal = lathe(
         "terminal",
         "metal",
-        [(BATTERY_X, BATTERY_Y, BATTERY_TOP), (BATTERY_X, BATTERY_Y, BATTERY_TOP + 0.08)],
-        ellipse(lambda t: 0.06, lambda t: 0.06),
-        10,
-        2,
-        (0, 1, 0),
-    )
-    strap = loft(
-        "strap",
-        "metal",
-        [
-            (0, BATTERY_Y - BATTERY_RADIUS - 0.02, 0.98),
-            (BATTERY_X + 0.02, BATTERY_Y - BATTERY_RADIUS - 0.04, 0.98),
-            (BATTERY_X + BATTERY_RADIUS + 0.03, BATTERY_Y, 0.98),
-        ],
-        superellipse(lambda t: 0.012, lambda t: 0.05),
-        8,
-        6,
+        (BATTERY_X, BATTERY_Y, BATTERY_TOP),
         (0, 0, 1),
-        caps=(False, True),
+        [(-0.01, 0), (-0.01, 0.083), (0.023, 0.083), (0.028, 0.057), (0.066, 0.057), (0.073, 0.047), (0.073, 0)],
+        10,
     )
+    strap_radius = BATTERY_RADIUS * 0.985
+    strap_path = (
+        [(0, BATTERY_Y - strap_radius, 0.924)]
+        + [
+            (BATTERY_X + strap_radius * math.sin(a), BATTERY_Y - strap_radius * math.cos(a), 0.924)
+            for a in (0, math.pi / 4, math.pi / 2, 3 * math.pi / 4, math.pi)
+        ]
+        + [(0, BATTERY_Y + strap_radius, 0.924)]
+    )
+    strap = loft("retaining_band", "strap", strap_path, superellipse(lambda t: 0.016, lambda t: 0.042), 8, 12, caps=(False, False))
+    strap.outline = False
     centred = [rigid(deck, "scooter"), rigid(rear_guard, "scooter"), rigid(front_guard, "fork"), rigid(stem, "scooter"), rigid(joint, "scooter")]
     centred += [rigid(collar, "scooter"), rigid(bar, "scooter"), rigid(horn, "scooter"), rigid(bulb, "scooter")]
     centred += wheel("wheel_front", fw, fr, fwid, "wheel_front") + wheel("wheel_rear", rw, rr, rwid, "wheel_rear")
-    left = [rigid(p, "scooter") for p in (grip, battery, terminal, strap)] + [rigid(fork, "fork")]
+    left = [rigid(p, "scooter") for p in (grip, battery, terminal, strap, dropout)] + [rigid(fork, "fork")]
     return centred + left + [mirror(p, p.name + ".R") for p in left]
 
 
