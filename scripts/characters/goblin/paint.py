@@ -16,16 +16,16 @@ import numpy as np
 
 from pipeline.atlas import Painter, band, fill, hex_rgb, mix
 
-from .model import BAND_Z, BODY_BOTTOM, BODY_TOP, WHEEL_PROFILE
+from .model import BAND_Z, BODY_BOTTOM, BODY_TOP, HELMET_BOX, WHEEL_PROFILE, WHEEL_RADIUS
 
 SKIN, SKIN_LIGHT, SKIN_DARK = "#d9a074", "#f0c49c", "#a86c48"
-EAR_INNER = "#c27a62"
+EAR_INNER = "#b96c57"
 HELMET, HELMET_LIGHT, HELMET_DARK, HELMET_STRIPE = "#d4502a", "#f4844a", "#8c2a0c", "#f6b07a"
 HAIR, HAIR_LIGHT, HAIR_DARK = "#cc68d0", "#f0b0ee", "#84368e"
 BAND, BAND_DARK = "#3e9a34", "#26641e"
 EYE, PUPIL = "#f8f8f4", "#141014"
 MOUTH = "#5a1a14"
-BANDAGE, BANDAGE_LINE = "#f4f2ee", "#cdc6ba"
+BANDAGE, BANDAGE_LINE = "#f4f2ee", "#a79b88"
 METAL, METAL_LIGHT, METAL_DARK = "#a2a8b2", "#dfe3e8", "#5e6470"
 CLUB, CLUB_KNOT = "#5c2c16", "#82482a"
 PLANK, PLANK_LIGHT, SEAM = "#ecca86", "#f8e2aa", "#6c4a24"
@@ -61,17 +61,30 @@ def skin(u: np.ndarray, v: np.ndarray) -> np.ndarray:
     return fill(SKIN, u)
 
 
+def nose(u: np.ndarray, v: np.ndarray) -> np.ndarray:
+    a = angle(u)
+    radius = np.sqrt(np.clip(1 - (2 * v - 1) ** 2, 0, 1))
+    x, y = radius * np.cos(a), radius * np.sin(a)
+    nostril = np.hypot((np.abs(x) - 0.42) / 0.133, (y + 0.21 + 0.25 * (np.abs(x) - 0.42)) / 0.072)
+    img = shaded(SKIN, SKIN_LIGHT, SKIN_DARK, 0.3)(u, v)
+    return mix(img, fill("#94573c", u), np.clip((1 - nostril) * 3, 0, 1) * (v > 0.5))
+
+
 def helmet(u: np.ndarray, v: np.ndarray) -> np.ndarray:
     """Red-orange, a touch darker toward the lower edge, with a pale stripe over the crown from front to back and the
     small vent hole near the top."""
-    img = mix(fill(HELMET, u), fill(HELMET_DARK, u), np.clip(0.25 - v, 0, 1) * 1.2)
     a = angle(u)
-    reach = (1 - (1 - (1 - (1 - v) ** 1.3) ** 3)) ** (1 / 3)
-    across = np.abs(np.cos(a)) * (1 - reach * 0.9)
-    stripe = np.clip((0.04 - across) * 60, 0, 1) * np.clip((v - 0.12) * 6, 0, 1)
-    img = mix(img, fill(HELMET_STRIPE, u), stripe)
-    hole = np.clip(1 - np.hypot((v - 0.8) * 14, np.sin((a - 2.0) / 2) * 9), 0, 1)
-    return mix(img, fill(HELMET_DARK, u), np.clip(hole * 3, 0, 1))
+    height = 0.995 * (1 - (1 - np.minimum(v / 0.93, 1)) ** 1.4)
+    radius = (1 - height**HELMET_BOX) ** (1 / HELMET_BOX) * np.minimum(1, (1 - v) / 0.07)
+    x, y = np.abs(np.cos(a)), np.abs(np.sin(a))
+    across = radius * x / (x**3.4 + y**3.4) ** (1 / 3.4)
+    panel = np.clip((x - 0.8) * 9, 0, 1) * np.clip((0.84 - v) * 7, 0, 1)
+    img = mix(fill(HELMET, u), fill(HELMET_DARK, u), 0.13 * panel + 0.33 * np.exp(-11 * v))
+    img = mix(img, fill(HELMET_LIGHT, u), 0.23 * np.clip(v * 2 - 0.4, 0, 1))
+    img = mix(img, fill(HELMET_DARK, u), band(across, 0.105, 0.025, 0.012) * 0.52)
+    img = mix(img, fill(HELMET_STRIPE, u), np.clip((0.082 - across) * 80, 0, 1) * 0.87)
+    hole = np.hypot((v - 0.76) / 0.048, (a - 2.0) / 0.075)
+    return mix(img, fill(HELMET_DARK, u), np.clip((1 - hole) * 3, 0, 1))
 
 
 def rim(u: np.ndarray, v: np.ndarray) -> np.ndarray:
@@ -81,26 +94,26 @@ def rim(u: np.ndarray, v: np.ndarray) -> np.ndarray:
 
 def ear(u: np.ndarray, v: np.ndarray) -> np.ndarray:
     """Tan, with a darker inner hollow on the front face."""
-    front = np.clip(np.sin(angle(u)) * 2 - 0.6, 0, 1)
-    inner = front * np.clip(1 - np.abs(v - 0.4) * 2.2, 0, 1)
-    return mix(fill(SKIN, u), fill(EAR_INNER, u), inner)
+    a = angle(u)
+    hollow = np.sin(a) - (0.56 + (v - 0.43) ** 2)
+    img = mix(fill(SKIN, u), fill(EAR_INNER, u), np.clip(hollow * 13, 0, 1))
+    fold = np.clip(1 - np.abs(hollow + 0.073) * 11, 0, 1) * (np.cos(a) > 0)
+    return mix(img, fill(SKIN_LIGHT, u), fold * 0.65)
 
 
 def eye(u: np.ndarray, v: np.ndarray) -> np.ndarray:
-    """A white ball with a big black pupil on its front and a small glint. The loft runs along the look direction."""
-    img = mix(fill(EYE, u), fill(PUPIL, u), np.clip((v - 0.925) * 60, 0, 1))
-    a = angle(u)
-    glint = np.clip(1 - np.hypot((v - 0.955) * 40, (np.sin(a) - 0.75) * 6), 0, 1)
-    return mix(img, fill(EYE, u), np.clip(glint * 3, 0, 1))
+    x, y = 2 * u - 1, 2 * v - 1
+    iris = np.hypot((x + 0.08) / 0.51, (y - 0.06) / 0.59)
+    img = mix(fill(EYE, u), fill("#795840", u), np.clip((1 - iris) * 18, 0, 1))
+    img = mix(img, fill(PUPIL, u), np.clip((0.83 - iris) * 17, 0, 1))
+    glint = np.hypot((x + 0.21) / 0.114, (y - 0.28) / 0.12)
+    return mix(img, fill(EYE, u), np.clip((1 - glint) * 5, 0, 1))
 
 
 def hair(u: np.ndarray, v: np.ndarray) -> np.ndarray:
-    """Magenta-violet locks with light strands running down them and a darker underside."""
-    a = angle(u)
-    up = np.sin(a)
-    img = mix(fill(HAIR, u), fill(HAIR_DARK, u), np.clip(-up, 0, 1) * 0.5)
-    strand = np.clip(np.sin(u * 2 * np.pi * 5) * 3 - 2.2, 0, 1) * np.clip(up + 0.2, 0, 1)
-    return mix(img, fill(HAIR_LIGHT, u), strand * 0.6)
+    ridge = np.sin(angle(u) + 0.45 * np.sin(4 * v))
+    img = mix(fill(HAIR_DARK, u), fill(HAIR, u), np.clip(0.62 + 0.55 * ridge - 0.22 * (1 - v) ** 2, 0, 1))
+    return mix(img, fill(HAIR_LIGHT, u), np.clip((ridge - 0.76) * 3, 0, 1) * np.sin(np.pi * v) * 0.54)
 
 
 def body(u: np.ndarray, v: np.ndarray) -> np.ndarray:
@@ -112,41 +125,37 @@ def body(u: np.ndarray, v: np.ndarray) -> np.ndarray:
 
 def bandage(u: np.ndarray, v: np.ndarray) -> np.ndarray:
     """White wraps with grey lines between the turns."""
-    lines = np.clip(np.cos(v * 2 * np.pi * 5 + u * 2 * np.pi) * 4 - 3.2, 0, 1)
+    lines = np.clip(np.cos(v * 2 * np.pi * 3 + u * 2 * np.pi) * 3 - 1.6, 0, 1)
     return mix(fill(BANDAGE, u), fill(BANDAGE_LINE, u), lines)
 
 
 def club(u: np.ndarray, v: np.ndarray) -> np.ndarray:
     """Dark brown wood with lighter knots on the head."""
     a = angle(u)
-    knots = np.clip(np.sin(a * 3 + v * 14) * np.sin(v * 22) * 3 - 1.8, 0, 1) * np.clip((v - 0.5) * 4, 0, 1)
-    return mix(fill(CLUB, u), fill(CLUB_KNOT, u), knots)
-
-
-def flat_coordinate(s: np.ndarray, power: float = 6.0) -> np.ndarray:
-    """Position across a superellipse box face, -1 to 1, from the sine or cosine of the ring angle."""
-    return np.sign(s) * np.abs(s) ** (2 / power)
+    grain = 0.5 + 0.5 * np.sin(4 * a + np.sin(2 * a + 5 * v) + 0.8 * v)
+    img = mix(fill(CLUB, u), fill(CLUB_KNOT, u), grain * 0.82)
+    return mix(img, fill("#b77848", u), grain**7 * np.clip((v - 0.32) * 2, 0, 1) * 0.57)
 
 
 def planks(u: np.ndarray, v: np.ndarray) -> np.ndarray:
-    """Light boards running along each wall, three to a wall, with dark seams and a fine grain."""
-    a = angle(u)
-    up = flat_coordinate(np.sin(a))
-    side = np.abs(np.cos(a)) > np.abs(np.sin(a))
-    grain = 0.04 * np.sin(v * 90 + 4 * np.sin(up * 9)) + 0.03 * np.sin(v * 37 + up * 21)
-    img = fill(PLANK, u) * (1 + grain[..., None])
-    seam = band(up, -1 / 3, 0.08, 0.02) + band(up, 1 / 3, 0.08, 0.02)
-    img = mix(img, fill(SEAM, u), np.clip(seam, 0, 1) * side)
-    return mix(img, fill(PLANK_LIGHT, u), np.clip((up - 0.92) * 12, 0, 1) * ~side)
+    row = np.minimum(2, np.floor(v * 3))
+    h = v * 3 - row
+    x = u - np.choose(row.astype(int), [0.28, 0.74, 0.45])
+    y = h - 0.61 + 0.17 * row + 0.075 * np.sin(9 * u + row)
+    swell = np.exp(-38 * x**2 - 6 * y**2)
+    fibre = np.sin(15 * h + 1.4 * np.sin(5 * u + row) + 3.7 * swell)
+    img = mix(fill(PLANK, u), fill("#ba874c", u), 0.1 * row + 0.12 * fibre**4 + 0.13 * (1 - h))
+    knot = np.hypot(x * (12 + 4 * row), y * 10)
+    img = mix(img, fill(SEAM, u), (0.35 * np.exp(-3.3 * knot**2) + 0.25 * band(knot, 1.05, 0.16, 0.11) * np.clip(0.4 + 6 * x, 0, 1)) * (row != 1))
+    img = mix(img, fill(SEAM, u), 0.63 * np.clip((0.06 - h) * 22, 0, 1))
+    return mix(img, fill(PLANK_LIGHT, u), np.clip((h - 0.89) * 9, 0, 1) * 0.65)
 
 
 def post(u: np.ndarray, v: np.ndarray) -> np.ndarray:
-    """Grey iron with a column of rivets down the middle of each face."""
     a = angle(u)
-    face = np.minimum(np.abs(np.sin(a)), np.abs(np.cos(a)))
-    rivets = np.clip(1 - np.hypot(face * 7, (np.mod(v * 8, 1) - 0.5) * 3.2), 0, 1)
-    img = mix(fill(POST, u), fill(METAL_DARK, u), np.clip(np.sin(a) * -1, 0, 1) * 0.3)
-    return mix(img, fill(RIVET, u), np.clip(rivets * 3, 0, 1))
+    edge = np.abs(np.sin(2 * a)) ** 5
+    img = mix(fill("#5a6370", u), fill(POST, u), 0.48 + 0.18 * np.cos(2 * a))
+    return mix(img, fill(METAL_LIGHT, u), edge * 0.27)
 
 
 def wheel_regions() -> list[float]:
@@ -161,23 +170,29 @@ def wheel(u: np.ndarray, v: np.ndarray) -> np.ndarray:
     """Iron axle caps, a lighter hub boss, end-grain rings on the faces and a darker worn tread."""
     k = wheel_regions()
     side = np.minimum(v, 1 - v)
-    img = fill(WHEEL, u)
-    rings = np.clip(np.sin((side - k[5]) * 2 * np.pi * 7) * 3 - 2, 0, 1) * (side > k[5])
-    img = mix(img, fill(WHEEL_RING, u), rings * 0.7)
-    img = mix(img, fill(WHEEL_TREAD, u), np.clip((side - k[6]) * 60, 0, 1))
-    return mix(img, fill(METAL_LIGHT, u), np.clip((k[2] - side) * 80, 0, 1))
+    radius = np.interp(side, k[:8], [r / WHEEL_RADIUS for _, r in WHEEL_PROFILE[:8]])
+    x, y = radius * np.cos(2 * np.pi * u), radius * np.sin(2 * np.pi * u)
+    grain = np.sin(y * 18 + 1.8 * np.sin(x * 2.9) + 0.9 * np.sin(y * 8 + x))
+    join = band(np.abs(y), 0.38, 0.033, 0.015)
+    img = mix(fill(WHEEL, u), fill(WHEEL_RING, u), 0.2 * (y < -0.38) + 0.34 * grain**4)
+    img = mix(img, fill(AXLE, u), join * 0.68)
+    img = mix(img, fill(WHEEL_TREAD, u), np.clip((side - k[6]) * 55, 0, 1))
+    iron = mix(fill(METAL_DARK, u), fill(METAL_LIGHT, u), 0.8 * (side < k[1]) + 0.29 * band(side, k[3], 0.041, 0.015))
+    return mix(img, iron, np.clip((k[4] - side) * 130, 0, 1))
 
 
 def glass(u: np.ndarray, v: np.ndarray) -> np.ndarray:
     """Warm glowing glass behind a copper frame at the four corners, top and bottom."""
     a = angle(u)
-    corner = np.clip((np.abs(np.sin(2 * a)) - 0.9) * 12, 0, 1)
-    ends = np.clip((np.abs(v - 0.5) - 0.42) * 30, 0, 1)
-    return mix(fill(GLASS, u), fill(COPPER_DARK, u), np.clip(corner + ends, 0, 1))
+    pane = np.abs(np.cos(2 * a)) ** 0.6
+    img = mix(fill("#d99447", u), fill(GLASS, u), np.clip(0.3 + 0.75 * pane - 1.3 * (v - 0.48) ** 2, 0, 1))
+    return mix(img, fill(COPPER_DARK, u), band(v, 0.94, 0.05, 0.015) * 0.65)
 
 
 PAINTERS: dict[str, Painter] = {
     "skin": skin,
+    "nose": nose,
+    "rivet": shaded(RIVET, METAL_LIGHT, METAL_DARK),
     "helmet": helmet,
     "rim": rim,
     "ear": ear,
@@ -200,6 +215,8 @@ PAINTERS: dict[str, Painter] = {
 SIZES: dict[str, tuple[int, int]] = {
     "planks": (512, 256),
     "skin": (128, 128),
+    "nose": (128, 128),
+    "rivet": (32, 32),
     "helmet": (256, 256),
     "hair": (256, 128),
     "wheel": (256, 128),

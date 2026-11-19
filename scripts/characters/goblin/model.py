@@ -14,13 +14,14 @@ Units are game metres; armature space has +X left, -Y forward, +Z up.
 from __future__ import annotations
 
 import math
-from collections.abc import Callable
 
 from mathutils import Vector
 
 from pipeline.geometry import Part, box, ellipse, ellipsoid, lathe, loft, mirror, smoothstep, spline
 from pipeline.scene import BoneSpec
 from pipeline.weights import along, rigid
+
+from .woodwork import boards, corner_post
 
 # The Gob-Cart H4.
 
@@ -66,7 +67,7 @@ HEAD_BOTTOM, HEAD_TOP = 1.86, 2.84
 HEAD_WIDTH = ((0, 0.06), (0.1, 0.3), (0.3, 0.42), (0.55, 0.46), (0.78, 0.42), (0.93, 0.26), (1, 0.05))
 HEAD_DEPTH = ((0, 0.06), (0.1, 0.3), (0.3, 0.41), (0.55, 0.44), (0.78, 0.4), (0.93, 0.25), (1, 0.05))
 """Half width and half depth of the skull along its height: a round head, a little narrower at the jaw."""
-HELMET_LIFT, HELMET_TOP, HELMET_BOX = 0.07, 3.28, 3.5
+HELMET_LIFT, HELMET_TOP, HELMET_BOX = 0.085, 3.28, 5.0
 """The helmet stands off the skull and rises to a broad crown well above it, as tall as the mane is wide, so it reads as
 the original's boxy dome from the chase camera. A higher `HELMET_BOX` gives squarer shoulders."""
 BRIM = ((0, 0.52), (0.38, 0.66), (0.7, 0.6), (1.1, 0.46), (1.7, 0.44), (2.4, 0.38), (math.pi, 0.34))
@@ -148,25 +149,35 @@ def eye(s: int) -> tuple[Vector, Vector]:
     return p + out * 0.08 + Vector((0, -0.1, 0.02)), look
 
 
-def shell(name: str, skin: str, bottom: Callable[[float], float], lift: float, around: int, along: int) -> Part:
+def helmet_edge(a: float) -> Vector:
+    edge = head_point(brim_t(a), a, HELMET_LIFT)
+    brow = max(0.0, math.sin(a)) ** 2
+    edge.y -= 0.18 * brow
+    edge.z -= 0.028 * brow
+    return edge
+
+
+def shell(around: int, along: int) -> Part:
     """The helmet: a tall, boxy dome standing `lift` off the skull. It rises from a lower edge on the skull that varies
     with the ring angle, swells out to straight sides as wide as the head, and rounds over into a broad, flat crown."""
     seam = -math.pi / 2
-    width, depth = spline(HEAD_WIDTH, 0.55) + lift, spline(HEAD_DEPTH, 0.55) + lift
+    width, depth = spline(HEAD_WIDTH, 0.55) + HELMET_LIFT, spline(HEAD_DEPTH, 0.55) + HELMET_LIFT
     verts: list[Vector] = []
     params: list[tuple[float, float]] = []
     for i in range(along + 1):
-        s = 1 - (1 - i / along) ** 1.3
+        s = 0.995 * (1 - (1 - i / along) ** 1.4)
         for j in range(around):
             a = seam + 2 * math.pi * j / around
-            edge = head_point(bottom(a), a, lift)
-            side = Vector((width * math.cos(a), HEAD_CENTRE.y - depth * math.sin(a), 0))
+            edge = helmet_edge(a)
+            x, y = math.cos(a), math.sin(a)
+            corner = (abs(x) ** 3.4 + abs(y) ** 3.4) ** (-1 / 3.4)
+            side = Vector((width * x * corner, HEAD_CENTRE.y - depth * y * corner - 0.045, 0))
             flank = edge.lerp(side + Vector((0, 0, edge.z)), smoothstep(0, 0.35, s))
             taper = (1 - s**HELMET_BOX) ** (1 / HELMET_BOX)
             centre = Vector((0, HEAD_CENTRE.y, 0))
             p = centre + (Vector((flank.x, flank.y, 0)) - centre) * taper
             verts.append(Vector((p.x, p.y, edge.z + (HELMET_TOP - edge.z) * s)))
-            params.append((j / around, i / along))
+            params.append((j / around, 0.93 * i / along))
     verts.append(Vector((0, HEAD_CENTRE.y, HELMET_TOP)))
     params.append((0.5, 1.0))
     pole = len(verts) - 1
@@ -176,13 +187,13 @@ def shell(name: str, skin: str, bottom: Callable[[float], float], lift: float, a
         for j in range(around):
             a, b = i * around + j, i * around + (j + 1) % around
             faces.append((a, b, b + around, a + around))
-            u0, u1, v0, v1 = j / around, (j + 1) / around, i / along, (i + 1) / along
+            u0, u1, v0, v1 = j / around, (j + 1) / around, 0.93 * i / along, 0.93 * (i + 1) / along
             uvs.append([(u0, v0), (u1, v0), (u1, v1), (u0, v1)])
     for j in range(around):
         a, b = along * around + j, along * around + (j + 1) % around
         faces.append((a, b, pole))
-        uvs.append([(j / around, 1.0), ((j + 1) / around, 1.0), ((j + 0.5) / around, 1.0)])
-    return Part(name, skin, verts, faces, uvs, params=params)
+        uvs.append([(j / around, 0.93), ((j + 1) / around, 0.93), ((j + 0.5) / around, 1.0)])
+    return Part("helmet", "helmet", verts, faces, uvs, params=params)
 
 
 # Goblin.
@@ -195,21 +206,44 @@ def head_parts() -> list[Part]:
         "skin",
         [(0, HEAD_CENTRE.y, HEAD_BOTTOM), (0, HEAD_CENTRE.y, HEAD_TOP)],
         lambda t, a: (spline(HEAD_WIDTH, t) * math.cos(a), spline(HEAD_DEPTH, t) * math.sin(a)),
-        30,
-        20,
+        24,
+        14,
         (0, -1, 0),
     )
-    helmet = shell("helmet", "helmet", brim_t, HELMET_LIFT, 36, 14)
-    ring = [head_point(brim_t(a), a, HELMET_LIFT - 0.01) for a in (-math.pi / 2 + 2 * math.pi * k / 48 for k in range(49))]
-    rim = loft("helmet_rim", "rim", ring, ellipse(lambda t: 0.075, lambda t: 0.075), 8, 56, (0, 0, 1), caps=(False, False))
-    nose = ellipsoid("nose", "skin", NOSE, (0.27, 0.23, 0.22), axis=(0, -1, -0.25), around=18, along=12)
-    mouth = ellipsoid("mouth", "mouth", MOUTH, (0.04, 0.12, 0.025), axis=(0, -1, 0), around=12, along=6)
+    helmet = shell(36, 12)
+    ring = [helmet_edge(a) for a in (-math.pi / 2 + 2 * math.pi * k / 48 for k in range(49))]
+    rim = loft("helmet_rim", "rim", ring, ellipse(lambda t: 0.082, lambda t: 0.069), 8, 48, (0, 0, 1), caps=(False, False))
+    nose = ellipsoid("nose", "nose", NOSE, (0.27, 0.23, 0.22), axis=(0, -1, -0.25), around=18, along=12)
+    mouth = loft(
+        "mouth",
+        "mouth",
+        [(-0.185, -0.311, 1.98), (-0.06, -0.383, 1.933), (0.102, -0.365, 1.941), (0.22, -0.305, 1.984), (0.271, -0.28, 2.022)],
+        ellipse(lambda t: 0.013, lambda t: 0.004 + 0.015 * math.sin(t * math.pi)),
+        8,
+        12,
+    )
     mouth.outline = False
     parts = [rigid(skull, "head"), rigid(helmet, "head"), rigid(rim, "head"), rigid(nose, "head"), rigid(mouth, "mouth")]
-    centre, look = eye(1)
-    ball = rigid(ellipsoid("eye", "eye", centre, (0.16, 0.26, 0.27), axis=look, around=16, along=8), "eye.L")
-    left = [ball, rigid(ear(), "ear.L")]
+    left = [eyeball(), rigid(ear(), "ear.L")]
     return parts + left + [mirror(p, p.name + ".R") for p in left]
+
+
+def eyeball() -> Part:
+    centre, look = eye(1)
+    width, height = 0.236, 0.239
+    ball = ellipsoid("eye", "eye", centre, (0.155, width, height), axis=look, around=16, along=8)
+    side = look.cross(Vector((0, 0, 1))).normalized()
+    up = side.cross(look)
+    uv = [(0.5 + 0.5 * (p - centre).dot(side) / width, 0.5 + 0.5 * (p - centre).dot(up) / height) for p in ball.verts]
+    ball.uvs = [[uv[i] for i in face] if any(ball.params[i][1] > 0.5 for i in face) else [(0.0, 0.0)] * len(face) for face in ball.faces]
+    return rigid(ball, "eye.L")
+
+
+def ear_section(t: float, a: float) -> tuple[float, float]:
+    width = spline(((0, 0.092), (0.28, 0.175), (0.54, 0.143), (0.8, 0.072), (1, 0.005)), t)
+    front = math.sin(a)
+    depth = width * (0.42 * front - 0.53 * max(0, front) ** 5)
+    return width * math.cos(a), depth
 
 
 def ear() -> Part:
@@ -217,9 +251,9 @@ def ear() -> Part:
     return loft(
         "ear",
         "ear",
-        list(EAR_PATH),
-        ellipse(lambda t: 0.17 * math.sin(math.pi * min(1.0, 0.25 + t * 0.85)) ** 0.7 + 0.008, lambda t: 0.045 * (1 - t) + 0.01),
-        12,
+        [EAR_PATH[0], EAR_PATH[1] + Vector((0, -0.04, 0.01)), EAR_PATH[-1] + Vector((0.055, 0, 0.015))],
+        ear_section,
+        16,
         10,
         (0, -1, 0),
     )
@@ -228,20 +262,21 @@ def ear() -> Part:
 def hair_parts() -> list[Part]:
     """The mane: a round mass over the upper back, wider at the bottom, with broad locks spilling over it from under the
     back of the helmet down to the cart's rim."""
-    mass = ellipsoid("hair_mass", "hair", (0, 0.36, 1.76), (0.44, 0.4, 0.4), axis=(0, 0, -1), around=18, along=10, up_hint=(0, 1, 0))
+    mass = ellipsoid("hair_mass", "hair", (0, 0.36, 1.76), (0.44, 0.4, 0.4), axis=(0, 0, -1), around=14, along=8, up_hint=(0, 1, 0))
     along(mass, [("head", 0), ("hair", 0.3)], 0.2)
     locks = []
     for i, (angle, drop) in enumerate(((0.0, 0.0), (0.4, 0.02), (0.8, 0.06), (1.18, 0.14))):
         a = -math.pi / 2 + angle
-        root = head_point(brim_t(a) + 0.05, a, -0.02)
+        root = head_point(brim_t(a) + 0.03, a, -0.09)
         out = Vector((math.cos(a), -math.sin(a), 0))
-        mid = root + out * 0.26 + Vector((0, 0.1, -0.3 - drop))
-        tip = Vector((math.cos(a) * (0.36 + 0.08 * math.sin(angle)), 0.44 + 0.2 * math.cos(angle), HAIR_BOTTOM + drop))
+        mid = root + out * 0.25 + Vector((0, 0.13, -0.33 - drop))
+        fall = Vector((0.53 * math.sin(angle), 0.49 + 0.27 * math.cos(angle), HAIR_BOTTOM + drop + 0.13))
+        tip = fall + Vector((0.13 * math.sin(angle), 0.09 - 0.06 * math.cos(angle), -0.19 + drop * 0.4))
         lock = loft(
             f"lock{i}",
             "hair",
-            [root, mid, tip, tip + out * 0.1 + Vector((0, 0, 0.04))],
-            ellipse(lambda t: 0.24 * (1 - 0.7 * t) + 0.02, lambda t: 0.09 * (1 - 0.6 * t) + 0.015),
+            [root, mid, fall, tip],
+            ellipse(lambda t: spline(((0, 0.135), (0.35, 0.235), (0.7, 0.152), (1, 0.007)), t), lambda t: 0.11 * (1 - t**2) + 0.007),
             10,
             9,
             out,
@@ -258,8 +293,8 @@ def body_parts() -> list[Part]:
         "body",
         [(0, BODY_Y, BODY_BOTTOM), (0, BODY_Y, BODY_TOP)],
         lambda t, a: (spline(BODY_WIDTH, t) * math.cos(a), spline(BODY_DEPTH, t) * math.sin(a)),
-        20,
-        12,
+        16,
+        10,
         (0, -1, 0),
     )
     along(body, [("hips", 0), ("chest", 0.5)], 0.12)
@@ -280,20 +315,53 @@ def body_parts() -> list[Part]:
     cuff = lathe(
         "bracelet", "metal", Vector(m(wrist, -1)), Vector(m(FIST, -1)) - Vector(m(ELBOW, -1)), [(-0.04, 0.0), (-0.04, 0.085), (0.04, 0.085), (0.04, 0.0)], 12
     )
-    return [body, arm, mirror(arm, "arm.R"), rigid(bandage, "forearm.L"), rigid(fist, "forearm.R"), rigid(cuff, "forearm.R"), *club()]
+    wrap = lathe(
+        "wrist_wrap",
+        "bandage",
+        ELBOW.lerp(FIST, 0.85),
+        FIST - ELBOW,
+        [(-0.066, 0.064), (-0.062, 0.083), (-0.016, 0.078), (-0.012, 0.085), (0.059, 0.084), (0.065, 0.07)],
+        12,
+    )
+    thumbs = [
+        rigid(
+            ellipsoid(
+                f"thumb_{side}",
+                skin,
+                Vector(m(FIST, sign)) + Vector((-0.068 * sign, -0.065, 0.031)),
+                (0.065, 0.039, 0.041),
+                axis=(-0.6 * sign, 0.8, -0.24),
+                around=8,
+                along=4,
+            ),
+            f"forearm.{side}",
+        )
+        for sign, side, skin in ((1, "L", "bandage"), (-1, "R", "skin"))
+    ]
+    return [
+        body,
+        arm,
+        mirror(arm, "arm.R"),
+        *thumbs,
+        rigid(wrap, "forearm.L"),
+        rigid(bandage, "forearm.L"),
+        rigid(fist, "forearm.R"),
+        rigid(cuff, "forearm.R"),
+        *club(),
+    ]
 
 
 def club() -> list[Part]:
     """A wooden club in the right fist: a thin handle swelling to a knobbly head."""
     base = Vector(m(FIST, -1)) - CLUB_DIRECTION * 0.12
     points = [base + CLUB_DIRECTION * CLUB_LENGTH * k for k in (0, 0.35, 0.7, 1)]
+    points[2] += Vector((-0.025, 0.015, 0))
+    club_width = ((0, 0.06), (0.12, 0.048), (0.38, 0.052), (0.69, 0.109), (0.88, 0.146), (1, 0.107))
     shaft = loft(
         "club",
         "club",
         points,
-        ellipse(
-            lambda t: spline(((0, 0.05), (0.35, 0.055), (0.75, 0.13), (1, 0.14)), t), lambda t: spline(((0, 0.05), (0.35, 0.055), (0.75, 0.13), (1, 0.14)), t)
-        ),
+        ellipse(lambda t: spline(club_width, t), lambda t: spline(club_width, t) * 0.93),
         12,
         10,
         (1, 0, 0),
@@ -317,14 +385,13 @@ def wheel(name: str, centre: Vector, bone: str) -> list[Part]:
 
 def cart_parts() -> list[Part]:
     """Plank walls and floor, iron corner posts, axles, the drum and crank bar, the hitch, wheels and lantern."""
-    mid = (RIM + FLOOR) / 2
-    half = (RIM - FLOOR) / 2
-    back = box("wall_back", "planks", (HALF_WIDTH, BACK - WALL / 2, mid), (-HALF_WIDTH, BACK - WALL / 2, mid), WALL / 2, half, around=20, along=2)
-    front = box("wall_front", "planks", (-HALF_WIDTH, FRONT + WALL / 2, mid), (HALF_WIDTH, FRONT + WALL / 2, mid), WALL / 2, half, around=20, along=2)
-    side = box("wall_side", "planks", (HALF_WIDTH - WALL / 2, FRONT, mid), (HALF_WIDTH - WALL / 2, BACK, mid), WALL / 2, half, around=20, along=3)
-    floor = box("floor", "planks", (0, FRONT, FLOOR + 0.05), (0, BACK, FLOOR + 0.05), HALF_WIDTH - 0.02, 0.05, around=20, along=2)
-    post = box("post", "post", (HALF_WIDTH, BACK, FLOOR - 0.04), (HALF_WIDTH, BACK, RIM + 0.03), POST, POST, power=8, along=3, up_hint=(0, -1, 0))
-    post_front = box("post_front", "post", (HALF_WIDTH, FRONT, FLOOR - 0.04), (HALF_WIDTH, FRONT, RIM + 0.03), POST, POST, power=8, along=3, up_hint=(0, -1, 0))
+    end_x = HALF_WIDTH - WALL / 2
+    front_y, back_y = FRONT + WALL / 2, BACK - WALL / 2
+    back = boards("back", Vector((HALF_WIDTH, back_y, 0)), Vector((-HALF_WIDTH, back_y, 0)), WALL, FLOOR, RIM)
+    front = boards("front", Vector((-HALF_WIDTH, front_y, 0)), Vector((HALF_WIDTH, front_y, 0)), WALL, FLOOR, RIM)
+    side = boards("side", Vector((end_x, FRONT, 0)), Vector((end_x, BACK, 0)), WALL, FLOOR, RIM)
+    floor = box("floor", "axle", (0, FRONT, FLOOR + 0.05), (0, BACK, FLOOR + 0.05), HALF_WIDTH - 0.02, 0.05, around=12)
+    sides = side + corner_post(HALF_WIDTH, BACK, POST, FLOOR, RIM) + corner_post(HALF_WIDTH, FRONT, POST, FLOOR, RIM)
     axles = [
         box(f"axle{i}", "axle", (WHEEL_X - 0.1, y, AXLE_Z), (-WHEEL_X + 0.1, y, AXLE_Z), 0.07, 0.07, power=3, along=2) for i, y in enumerate((AXLE_Y, -AXLE_Y))
     ]
@@ -346,8 +413,8 @@ def cart_parts() -> list[Part]:
     )
     stands = [box(f"bar_stand{i}", "metal", (x, BAR_Y, DRUM_Z), (x, BAR_Y, BAR_Z), 0.025, 0.04, up_hint=(0, -1, 0)) for i, x in enumerate((0.58, -0.58))]
     hitch = box("hitch", "axle", (0, BACK, FLOOR + 0.08), (0, BACK + 0.16, FLOOR + 0.08), 0.12, 0.08, power=4)
-    parts = [rigid(p, "cart") for p in (back, front, floor, hitch, drum, bar, *axles, *stands)]
-    parts += [rigid(p, "cart") for p in (side, post, post_front)] + [mirror(rigid(p, "cart"), p.name + ".R") for p in (side, post, post_front)]
+    parts = [rigid(p, "cart") for p in (*back, *front, floor, hitch, drum, bar, *axles, *stands)]
+    parts += [rigid(p, "cart") for p in sides] + [mirror(rigid(p, "cart"), p.name + ".R") for p in sides]
     parts += wheel("wheel_rl", Vector((WHEEL_X, AXLE_Y, AXLE_Z)), "wheel_rear") + wheel("wheel_rr", Vector((-WHEEL_X, AXLE_Y, AXLE_Z)), "wheel_rear")
     parts += wheel("wheel_fl", Vector((WHEEL_X, -AXLE_Y, AXLE_Z)), "wheel_front.L") + wheel("wheel_fr", Vector((-WHEEL_X, -AXLE_Y, AXLE_Z)), "wheel_front.R")
     return parts + lantern_parts()
@@ -365,12 +432,32 @@ def lantern_parts() -> list[Part]:
         6,
         (1, 0, 0),
     )
+    handle = loft(
+        "lantern_bail",
+        "copper",
+        [top + Vector((x, 0, z)) for x, z in ((-0.069, -0.095), (-0.06, -0.035), (0, 0.006), (0.06, -0.035), (0.069, -0.095))],
+        ellipse(lambda t: 0.014, lambda t: 0.014),
+        6,
+        10,
+        (0, -1, 0),
+    )
     cap = lathe(
-        "lantern_cap", "copper", top, Vector((0, 0, -1)), [(0.0, 0.0), (0.0, 0.04), (0.1, 0.13), (0.13, 0.16), (0.15, 0.16), (0.15, 0.0)], 4, math.pi / 4
+        "lantern_cap",
+        "copper",
+        top,
+        Vector((0, 0, -1)),
+        [(0.074, 0.0), (0.074, 0.06), (0.105, 0.074), (0.154, 0.201), (0.177, 0.201), (0.183, 0.15), (0.183, 0.0)],
+        4,
+        math.pi / 4,
     )
     glass = box("lantern_glass", "glass", top + Vector((0, 0, -0.15)), top + Vector((0, 0, -0.46)), 0.11, 0.11, power=10, along=2, up_hint=(0, -1, 0))
     base = box("lantern_base", "copper", top + Vector((0, 0, -0.46)), top + Vector((0, 0, -0.53)), 0.14, 0.14, power=10, up_hint=(0, -1, 0))
-    return [rigid(hook, "cart")] + [rigid(p, "lantern") for p in (cap, glass, base)]
+    cage = [
+        box(f"cage_{x}_{y}", "copper", top + Vector((x, y, -0.171)), top + Vector((x, y, -0.465)), 0.013, 0.013, around=8, up_hint=(0, -1, 0))
+        for x in (-0.104, 0.104)
+        for y in (-0.104, 0.104)
+    ]
+    return [rigid(hook, "cart")] + [rigid(p, "lantern") for p in (handle, cap, glass, base, *cage)]
 
 
 def parts(_spec: dict[str, BoneSpec]) -> list[Part]:
