@@ -23,13 +23,13 @@ from pipeline.weights import along, rigid
 CLOUD = Vector((0, 0.05, 0.58))
 """Centre of the cloud's flat body; it hovers with its bottom at about 0.3."""
 PUFFS = (
-    ((0.68, 0.12, 0.8), 0.42, "puff.L"),
-    ((0.46, -0.5, 0.64), 0.36, "puff.L"),
-    ((0.36, 0.52, 0.66), 0.34, "puff.L"),
+    ((0.66, 0.14, 0.77), 0.43, "puff.L"),
+    ((0.46, -0.47, 0.615), 0.39, "puff.L"),
+    ((0.32, 0.52, 0.65), 0.37, "puff.L"),
 )
 """(centre, radius, bone) of the round puffs on the cloud's left half; the right half mirrors them. From behind, the
 biggest puffs swell up at the sides to about the cape's hem, with his legs showing between them, as in the original."""
-MIDDLE_PUFFS = (((0, -0.74, 0.6), 0.32),)
+MIDDLE_PUFFS = (((0, -0.66, 0.62), 0.34),)
 """A puff on the middle line in front, kept low so his feet and legs show above it."""
 
 J = {
@@ -48,7 +48,7 @@ J = {
 HAND_R = Vector((-0.96, -0.38, 1.62))
 """The right fist, which grips the staff."""
 STAFF_FOOT, STAFF_TOP = Vector((-0.9, -0.44, 0.92)), Vector((-1.06, -0.3, 2.92))
-CURL_RADIUS, CURL_TURNS = 0.26, 1.6
+CURL_RADIUS, CURL_TURNS = 0.285, 1.32
 """The staff's head curls outward from its top in a fat spiral that faces the front, about as big as his head."""
 BARREL_BOTTOM, BARREL_TOP = 1.3, 2.14
 BARREL_WIDTH = ((0, 0.26), (0.12, 0.5), (0.35, 0.66), (0.65, 0.68), (0.88, 0.6), (1, 0.42))
@@ -80,13 +80,11 @@ HAT_PROFILE = (
 """The hat's outline from the middle of the brim's underside out to the rim, back over the brim's top and up the cone
 to the tip, as (height, radius), before the brim is shaped by `brim`. The broad cone stands about as tall as the brim is
 wide, as on the select screen."""
-BRIM_DROOP = (-0.1, 0.38)
+BRIM_DROOP = (-0.23, 0.38)
 """How far the brim's rim hangs down in front (negative turns it up) and at the back. From the PS1 chase camera the brim is a wide, floppy
 straw mound that droops all round, nearly to the top of the cape, and hides most of the cone."""
 BRIM_FRONT = 0.36
 """How much shorter the brim is in front, so the eyes still show under it from the menu camera."""
-BRIM_RAGS = 0.035
-"""How ragged the straw rim is: its radius wavers by about this fraction."""
 HAT_TILT = -0.12
 """The hat sits tipped back a little, so the eyes show under the front of the brim."""
 TIP_BEND = (0.3, -0.1)
@@ -127,16 +125,32 @@ def skeleton() -> dict[str, BoneSpec]:
 
 def cloud_parts() -> list[Part]:
     """A flat cloud body ringed and topped with round puffs, and a wisp rising between his feet."""
-    body = ellipsoid("cloud", "cloud", CLOUD, (0.86, 0.96, 0.24), axis=(0, -1, 0), around=20, along=10)
+    body = ellipsoid("cloud", "cloud", CLOUD, (0.26, 0.95, 0.85), axis=(0, 0, 1), around=18, along=8, up_hint=(0, -1, 0))
     out = [rigid(body, "cloud")]
     left = []
     for i, (centre, r, bone) in enumerate(PUFFS):
-        left.append(rigid(ellipsoid(f"puff{i}", "cloud", centre, (r * 0.86, r, r * 1.05), axis=(0, 0, 1), around=18, along=10, up_hint=(0, -1, 0)), bone))
+        puff = ellipsoid(f"puff{i}", "cloud", centre, (r * (0.76 - i * 0.04), r * 1.05, r * 1.24), axis=(0, 0, 1), around=16, along=8, up_hint=(0, -1, 0))
+        for p, (u, t) in zip(puff.verts, puff.params, strict=True):
+            a = u * math.tau
+            lobe = 1 + (0.08 * math.cos(3 * a + i) + 0.05 * math.sin(2 * a - i)) * math.sin(math.pi * t)
+            p.x = centre[0] + (p.x - centre[0]) * lobe + (0.06 - 0.10 * i) * t**2
+            p.y = centre[1] + (p.y - centre[1]) * lobe + 0.09 * (t - 0.5) * (1 - i)
+        left.append(rigid(puff, bone))
     for i, (centre, r) in enumerate(MIDDLE_PUFFS):
-        out.append(rigid(ellipsoid(f"puff_mid{i}", "cloud", centre, (r * 0.86, r * 1.1, r), axis=(0, 0, 1), around=18, along=10, up_hint=(0, -1, 0)), "puff"))
+        out.append(
+            rigid(ellipsoid(f"puff_mid{i}", "cloud", centre, (r * 0.63, r * 1.35, r * 1.10), axis=(0, 0, 1), around=16, along=8, up_hint=(0, -1, 0)), "puff")
+        )
     wisp = ellipsoid("wisp", "cloud", (0, -0.04, 1.04), (0.32, 0.12, 0.11), axis=(0, 0, 1), around=12, along=8, up_hint=(0, -1, 0))
+    for p, (_, t) in zip(wisp.verts, wisp.params, strict=True):
+        p.x = p.x * (1.45 - t) + 0.10 * t**2
+        p.y += 0.12 * t**2
     out.append(rigid(wisp, "cloud"))
-    puffs = out[1:] + left + [mirror(p, p.name + ".R") for p in left]
+    right = [mirror(p, p.name + ".R") for p in left]
+    for part in right:
+        for p, (_, t) in zip(part.verts, part.params, strict=True):
+            p.y += 0.13 * t * smoothstep(-0.25, 0.60, p.y)
+            p.z += 0.045 * t * smoothstep(0.25, 0.65, p.y)
+    puffs = out[1:] + left + right
     # Only the cloud's body carries the ink outline: an outline round every puff reads as a pile of snowballs, while
     # the original's puffs melt into one soft lump.
     for p in puffs:
@@ -151,16 +165,19 @@ def head_parts() -> list[Part]:
     """The black head, the glowing eyes and the hat with its drooping brim and bent tip."""
     rx, ry, rz = HEAD_RADII
     head = ellipsoid("head", "face", J["head"], (rz, rx, ry), axis=(0, 0, 1), around=20, along=12, up_hint=(0, -1, 0))
-    eye = ellipsoid("eye", "eye", EYE, (0.05, 0.12, 0.13), axis=(0.3, -1, 0), around=12, along=6)
+    eye = ellipsoid("eye", "eye", EYE + Vector((0.008, -0.047, 0)), (0.034, 0.105, 0.108), axis=(0.38, -1, 0.10), around=20, along=6)
     eye.outline = False
-    hat = lathe("hat", "hat", (0, J["hat"][1], 0), (0, 0, 1), HAT_PROFILE, 48, along=32)
+    hat = lathe("hat", "hat", (0, J["hat"][1], 0), (0, 0, 1), HAT_PROFILE, 96)
     base, tip, pivot = 2.96, HAT_PROFILE[-1][0], Vector(J["hat"])
     tilt = Matrix.Rotation(HAT_TILT, 3, "X")
     for v in hat.verts:
         brim(v, J["hat"][1])
         k = smoothstep(base, tip, v.z) ** 1.4
-        v.y += TIP_BEND[0] * k
-        v.x += TIP_BEND[1] * k
+        crown = smoothstep(2.80, 3.14, v.z)
+        a = math.atan2(v.y - pivot.y, v.x)
+        dent = 1 + crown * (0.048 * math.cos(3 * a + 3 * k) - 0.038 * math.sin(2 * a - 5 * k))
+        v.y = pivot.y + (v.y - pivot.y) * dent + TIP_BEND[0] * k
+        v.x = v.x * dent + TIP_BEND[1] * k - 0.08 * k**2
         v[:] = pivot + tilt @ (v - pivot)
     # The brim and the lower cone follow the hat bone; the upper cone blends into the tip so the spring bends it.
     along(hat, [("hat", 0), ("hat_tip", 0.8)], 0.08)
@@ -178,10 +195,14 @@ def brim(v: Vector, centre_y: float) -> None:
     k = min(1.0, (r - CONE_BASE) / (BRIM_RADIUS - CONE_BASE)) ** 1.6
     back = ((dy / r + 1) / 2) ** 0.7
     a = math.atan2(dy, dx)
-    rag = 1 + BRIM_RAGS * k * (0.6 * math.sin(13 * a) + 0.4 * math.sin(29 * a + 1.3))
-    reach = (CONE_BASE + (r - CONE_BASE) * (1 - BRIM_FRONT * (1 - back) ** 2)) * rag / r
+    wave = math.sin(4 * a - 0.6) + 0.48 * math.sin(7 * a + 0.9)
+    bundle = (0.5 + 0.5 * math.cos(15 * a + 1.9 * math.sin(3 * a))) ** 1.6
+    splinter = (0.5 + 0.5 * math.cos(32 * a - 1.5 * math.cos(7 * a))) ** 2
+    split_tip = (0.5 + 0.5 * math.cos(11 * a - 0.8 * math.sin(5 * a))) ** 12
+    fringe = (0.081 * bundle + 0.036 * splinter + 0.094 * split_tip * back - 0.04) * k**3
+    reach = (CONE_BASE + (r - CONE_BASE) * (1 - BRIM_FRONT * (1 - back) ** 2) + 0.036 * wave * k + fringe) / r
     v.x, v.y = dx * reach, centre_y + dy * reach
-    v.z -= k * (BRIM_DROOP[0] + (BRIM_DROOP[1] - BRIM_DROOP[0]) * back) + 0.03 * k * math.sin(17 * a + 0.7)
+    v.z -= k * (BRIM_DROOP[0] + (BRIM_DROOP[1] - BRIM_DROOP[0]) * back + (0.045 + 0.028 * back) * wave) + (0.65 + 0.6 * back) * fringe
 
 
 def collar_parts() -> list[Part]:
@@ -195,19 +216,32 @@ def collar_parts() -> list[Part]:
     capelet = loft(
         "capelet",
         "robe",
-        [(0, -0.02, 2.3), (0, 0.08, 2.02)],
-        ellipse(lambda t: spline(((0, 0.44), (0.4, 0.6), (1, 0.76)), t), lambda t: spline(((0, 0.42), (0.4, 0.56), (1, 0.68)), t)),
+        [(0, 0.02, 2.3), (0, 0.02, 2.0)],
+        ellipse(lambda t: spline(((0, 0.44), (0.55, 0.69), (1, 0.76)), t), lambda t: spline(((0, 0.42), (0.55, 0.60), (1, 0.67)), t)),
         32,
         8,
         (0, -1, 0),
     )
+    for p, (u, v) in zip(capelet.verts, capelet.params, strict=True):
+        p.z += v**2 * (0.025 * math.cos(math.tau * 6 * u) - 0.045 * max(0, -p.y))
     top = polyline([(-0.74, 0.18, 2.1), (-0.54, 0.52, 2.18), (0, 0.68, 2.2), (0.54, 0.52, 2.18), (0.74, 0.18, 2.1)])
-    hem = polyline([(-0.94, 0.24, 1.36), (-0.68, 0.76, 1.36), (0, 0.92, 1.36), (0.68, 0.76, 1.36), (0.94, 0.24, 1.36)])
-    sheet = patch("cape", "cape", (top, line(top(1), hem(1)), hem, line(top(0), hem(0))), 12, 8)
+    hem = polyline([(-0.92, 0.29, 1.52), (-0.68, 0.76, 1.43), (-0.06, 0.94, 1.36), (0.68, 0.78, 1.43), (0.94, 0.26, 1.54)])
+    sheet = patch("cape", "cape", (top, line(top(1), hem(1)), hem, line(top(0), hem(0))), 24, 6)
+    for p, (u, v) in zip(sheet.verts, sheet.params, strict=True):
+        fold = math.cos(cape_phase(u, v))
+        p.y += (0.022 + 0.067 * v) * fold + 0.05 * math.sin(math.pi * v)
+        p.z += 0.044 * v**2 * fold
     outside, inside = thicken(sheet, 0.05, "cape", "lining", (0, 1, 0))
+    for i, (u, v) in enumerate(sheet.params):
+        if u in (0, 1) or v in (0, 1):
+            outside.verts[i] = inside.verts[i] = sheet.verts[i]
     for part in (outside, inside):
         cape_weights(part)
     return [rigid(collar, "chest"), rigid(capelet, "chest"), outside, inside]
+
+
+def cape_phase(u: float, v: float) -> float:
+    return math.tau * (4.4 * u + 0.54 * (u - 0.5) ** 2 + 0.33 * v * (u - 0.4))
 
 
 def cape_weights(part: Part) -> None:
@@ -229,8 +263,8 @@ def body_parts() -> list[Part]:
         "tunic",
         [(0, 0.02, BARREL_BOTTOM), (0, 0.02, BARREL_TOP)],
         lambda t, a: (spline(BARREL_WIDTH, t) * math.cos(a), spline(BARREL_WIDTH, t) * BARREL_DEPTH * math.sin(a)),
-        40,
-        14,
+        34,
+        12,
         (0, -1, 0),
     )
     along(barrel, [("hips", 0), ("chest", 0.6)], 0.15)
@@ -272,18 +306,16 @@ def fist() -> list[Part]:
 
 def staff_parts() -> list[Part]:
     """A wooden shaft from below his fist up past the hat's brim, ending in a fat spiral curl that faces the front."""
-    shaft = loft(
-        "staff", "wood", [STAFF_FOOT, STAFF_FOOT.lerp(STAFF_TOP, 0.5), STAFF_TOP], ellipse(lambda t: 0.042 + 0.012 * t, lambda t: 0.042 + 0.012 * t), 8, 12
-    )
     centre = STAFF_TOP - Vector((CURL_RADIUS, 0, 0))
-    pts = []
+    pts = [STAFF_FOOT, STAFF_FOOT.lerp(STAFF_TOP, 0.35), STAFF_FOOT.lerp(STAFF_TOP, 0.72) + Vector((0.028, 0.02, 0)), STAFF_TOP - Vector((0, 0, 0.13))]
     for k in range(25):
         s = k / 24
         a = math.tau * CURL_TURNS * s
-        r = CURL_RADIUS * (1 - 0.78 * s)
-        pts.append(centre + Vector((r * math.cos(a), 0, r * math.sin(a))))
-    curl = loft("curl", "wood", pts, ellipse(lambda t: 0.075 - 0.035 * t, lambda t: 0.075 - 0.035 * t), 9, 32, (0, -1, 0))
-    return [rigid(shaft, "staff"), rigid(curl, "staff")]
+        r = CURL_RADIUS * (1 - 0.82 * s**1.25)
+        pts.append(centre + Vector((r * math.cos(a), -0.045 * s, r * math.sin(a) * 1.13)))
+    girth = ((0, 0.05), (0.18, 0.043), (0.45, 0.05), (0.65, 0.078), (0.81, 0.068), (0.95, 0.042), (1, 0.049))
+    staff = loft("staff", "wood", pts, ellipse(lambda t: spline(girth, t), lambda t: 0.88 * spline(girth, t)), 10, 50, (0, -1, 0))
+    return [rigid(staff, "staff")]
 
 
 def parts(_spec: dict[str, BoneSpec]) -> list[Part]:

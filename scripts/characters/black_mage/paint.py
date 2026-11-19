@@ -17,7 +17,7 @@ import numpy as np
 
 from pipeline.atlas import Painter, fill, hex_rgb, mix, value_noise
 
-from .model import HAT_PROFILE
+from .model import HAT_PROFILE, cape_phase
 
 HAT, HAT_LIGHT, HAT_UNDER = "#d49a3e", "#eabd68", "#82561a"
 """Straw ochre, between the select screen's orange (#ffa11b, hue 35) and the race view's ochre (#a2812a, hue 43) and
@@ -57,20 +57,26 @@ def hat(u: np.ndarray, v: np.ndarray) -> np.ndarray:
     """Rough woven straw: coarse fibres running out across the brim and up the cone, a plait of rings, darker tufts
     toward the ragged rim and under the brim, a crease where the cone meets the brim, and paler toward the tip."""
     rim, cone = hat_marks()
-    fibre = value_noise(u, v, 160, 41, 8) - 0.5
-    coarse = value_noise(u, v, 40, 42, 16) - 0.5
-    rings = np.sin(v * 2 * math.pi * 60) * 0.5 + 0.5
-    plait = np.sin((u * 48 + v * 60) * 2 * math.pi) * 0.5 + 0.5
-    blotch = value_noise(u, v, 12, 43, 10) - 0.5
-    k = 1 + 0.16 * fibre + 0.1 * coarse + 0.08 * blotch - 0.08 * rings - 0.05 * plait
-    img = fill(HAT, u) * k[..., None]
-    img = mix(img, fill(HAT_LIGHT, u), np.clip((v - cone) / (1 - cone), 0, 1) * 0.3)
-    edge = np.exp(-(((v - rim) / 0.05) ** 2)) * np.clip(0.5 + coarse * 2.5, 0, 1)
-    img = mix(img, fill(HAT_UNDER, u), edge * 0.45)
-    under = np.clip((rim - v) * 40, 0, 1)
-    img = mix(img, fill(HAT_UNDER, u) * (1 + 0.15 * fibre[..., None]), under * np.clip(1.15 - v / rim * 0.5, 0, 1))
-    crease = np.exp(-(((v - cone) / 0.015) ** 2))
-    return np.clip(mix(img, fill(HAT_UNDER, u), crease * 0.55), 0, 1)
+    drift = value_noise(u, v, 13, 40, 5) - 0.5
+    strand = u + 0.009 * drift
+    fibre = value_noise(strand, v, 137, 41, 6)
+    bundle = value_noise(strand, v, 35, 42, 6)
+    course = 34 * v + 0.42 * drift + 0.15 * np.sin(math.tau * 3 * u)
+    lap = (0.5 + 0.5 * np.cos(math.tau * course)) ** 4
+    twist = (0.5 + 0.5 * np.cos(math.tau * (57 * strand + 0.55 * course))) ** 2
+    edge = np.exp(-(((v - rim) / 0.073) ** 2))
+    img = mix(fill(HAT, u), fill(HAT_LIGHT, u), 0.33 * fibre**2 + 0.20 * bundle + 0.12 * np.clip((v - cone) / (1 - cone), 0, 1))
+    img = mix(img, fill(HAT_UNDER, u), 0.32 * (1 - bundle) ** 2 + (1 - edge) * lap * (0.09 + 0.21 * twist))
+    cut = np.cos(math.tau * (101 * strand + 0.6 * bundle + 2 * v))
+    stubble = np.clip((0.74 - fibre) * 2, 0, 1) * edge
+    under = np.clip((rim - v) * 36, 0, 1) * (1 - 0.32 * v / rim)
+    img = mix(img, fill(HAT_UNDER, u), np.clip(under + stubble * (0.43 + 0.26 * cut), 0, 1))
+    img = mix(img, fill(HAT_LIGHT, u), edge * np.clip(-cut, 0, 1) ** 3 * (0.24 + 0.40 * bundle))
+    recess = np.exp(-(((v - cone) / 0.010) ** 2))
+    binding = np.exp(-(((v - cone - 0.013) / 0.013) ** 4))
+    braid = 0.5 + 0.5 * np.cos(math.tau * (35 * u + 18 * np.abs(v - cone - 0.013)))
+    img = mix(img, fill(HAT_UNDER, u), 0.45 * recess + binding * (0.28 + 0.20 * braid))
+    return mix(img, fill(HAT_LIGHT, u), binding * (1 - braid) ** 2 * 0.48)
 
 
 def face(u: np.ndarray, v: np.ndarray) -> np.ndarray:
@@ -82,15 +88,13 @@ def eye(u: np.ndarray, v: np.ndarray) -> np.ndarray:
     return mix(fill(EYE, u), fill(EYE_HOT, u), np.clip((v - 0.6) * 3, 0, 1))
 
 
-def cloth(base: str, light: str, dark: str, folds: int, seed: int) -> Painter:
-    """Cloth with soft folds running along v, lighter toward the top (v = 0) and darker toward the hem."""
-
-    def painter(u: np.ndarray, v: np.ndarray) -> np.ndarray:
-        fold = np.sin(u * 2 * math.pi * folds + 2.5 * value_noise(u, v, folds, seed, 3)) * 0.5 + 0.5
-        img = mix(fill(base, u), fill(dark, u), (1 - fold) * 0.45 + np.clip(v - 0.6, 0, 1) * 0.6)
-        return mix(img, fill(light, u), fold**4 * 0.3 * np.clip(1 - v, 0, 1))
-
-    return painter
+def cape(u: np.ndarray, v: np.ndarray) -> np.ndarray:
+    phase = cape_phase(u, v)
+    ridge = 0.5 + 0.5 * np.cos(phase + 0.27)
+    rolled_edge = np.exp(-(((v - 0.960) / 0.025) ** 2))
+    hem_shadow = np.exp(-(((v - 0.918) / 0.022) ** 2))
+    img = mix(fill(ROBE, u), fill(ROBE_DARK, u), 0.49 * (1 - ridge) ** 2 + 0.18 * hem_shadow + 0.16 * v)
+    return mix(img, fill(ROBE_LIGHT, u), 0.23 * ridge**2 + rolled_edge * (0.10 + 0.17 * ridge))
 
 
 def robe(u: np.ndarray, v: np.ndarray) -> np.ndarray:
@@ -103,14 +107,15 @@ def robe(u: np.ndarray, v: np.ndarray) -> np.ndarray:
 def tunic(u: np.ndarray, v: np.ndarray) -> np.ndarray:
     """Vertical stripes, cyan and pale yellow in turn; each stripe is a puffed pleat, darker at its seams, and the
     tunic gathers into tight folds at the hips (v = 0)."""
-    k = u * STRIPES
+    k = u * STRIPES + (0.12 + 0.13 * (1 - v) ** 3) * np.sin(math.tau * (3 * u + 0.21 * v))
     across = np.mod(k, 1)
     cyan = np.mod(np.floor(k), 2) == 0
     base = np.where(cyan[..., None], fill(CYAN, u), fill(STRIPE_YELLOW, u))
     dark = np.where(cyan[..., None], fill(CYAN_DARK, u), fill(STRIPE_YELLOW_DARK, u))
     seam = (np.abs(across - 0.5) * 2) ** 3
     gather = np.clip((0.22 - v) * 5, 0, 1)
-    return mix(base, dark, np.clip(seam * 0.55 + gather * 0.5, 0, 1))
+    dart = np.exp(-(((across - 0.32) / 0.16) ** 2)) * (1 - v) ** 2
+    return mix(base, dark, np.clip(seam * 0.48 + gather * 0.38 + dart * 0.4, 0, 1))
 
 
 def leather(base: str) -> Painter:
@@ -124,16 +129,18 @@ def leather(base: str) -> Painter:
 
 def wood(u: np.ndarray, v: np.ndarray) -> np.ndarray:
     """Dark brown wood with long grain lines and a few lighter streaks."""
-    grain = value_noise(u, v, 8, 51, 2) * 0.6 + value_noise(u, v, 24, 52, 3) * 0.4
-    img = mix(fill(WOOD_DARK, u), fill(WOOD, u), np.clip(grain * 1.6 - 0.2, 0, 1))
-    return mix(img, fill(WOOD_LIGHT, u), np.clip((grain - 0.62) * 4, 0, 1) * 0.7)
+    slip = u + 0.18 * value_noise(u, v, 4, 51, 5) + 0.19 * v
+    grain = value_noise(slip, v, 12, 52, 3)
+    vein = (0.5 + 0.5 * np.cos(math.tau * (6 * slip + 0.48 * grain))) ** 5
+    img = mix(fill(WOOD, u), fill(WOOD_DARK, u), 0.44 * vein + 0.24 * (1 - grain))
+    return mix(img, fill(WOOD_LIGHT, u), 0.55 * grain**2 * (1 - vein))
 
 
 def cloud(u: np.ndarray, v: np.ndarray) -> np.ndarray:
     """Cool white, softly mottled, blue-grey in the shade underneath each puff (v = 0 is its bottom)."""
-    fluff = value_noise(u, v, 10, 61, 6) - 0.5
-    img = fill(CLOUD, u) * (1 + 0.03 * fluff[..., None])
-    return np.clip(mix(img, fill(CLOUD_SHADE, u), np.clip((0.42 - v) * 2.2, 0, 1) * 0.75), 0, 1)
+    billow = value_noise(u, v, 5, 61, 3) - 0.5
+    shade = np.clip((0.64 - v + 0.13 * billow) / 0.54, 0, 1)
+    return mix(fill(CLOUD, u), fill(CLOUD_SHADE, u), 0.83 * shade**2 * (3 - 2 * shade))
 
 
 PAINTERS: dict[str, Painter] = {
@@ -141,7 +148,7 @@ PAINTERS: dict[str, Painter] = {
     "face": face,
     "eye": eye,
     "robe": robe,
-    "cape": cloth(ROBE, ROBE_LIGHT, ROBE_DARK, 5, 71),
+    "cape": cape,
     "lining": lambda u, v: fill(LINING, u),
     "tunic": tunic,
     "glove": leather(GLOVE),
