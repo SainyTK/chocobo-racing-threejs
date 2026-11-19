@@ -19,7 +19,7 @@ from collections.abc import Callable
 
 from mathutils import Vector
 
-from pipeline.geometry import Part, claw, ellipse, ellipsoid, flat, loft, mirror, smoothstep, spline
+from pipeline.geometry import Part, claw, ellipse, ellipsoid, loft, mirror, smoothstep, spline
 from pipeline.scene import BoneSpec
 from pipeline.weights import along, rigid
 
@@ -159,9 +159,11 @@ def lobe(a: float) -> float:
 
 def hair_edge(a: float) -> float:
     """Elevation of the hair's lower edge at ring angle a: lock tips hang lower than the hollows, except over the face."""
-    tips = HAIR_SCALLOP * lobe(a) * (1.1 - 0.1 * smoothstep(0.7, 1.2, from_front(a)))
-    rise = BANG_RISE * smoothstep(math.pi / 2 + 0.25, math.pi / 2 - 0.45, a) * sweep(a)
-    return spline(HAIR_EDGE, from_front(a)) - tips + rise
+    front = sweep(a)
+    tips = HAIR_SCALLOP * lobe(a) * (1 - 0.8 * front)
+    fringe = math.exp(-(((a - math.pi / 2 - 0.41) / 0.26) ** 2))
+    rise = BANG_RISE * smoothstep(math.pi / 2 + 0.52, math.pi / 2 - 0.56, a)
+    return spline(HAIR_EDGE, from_front(a)) - tips + front * (rise - 0.19 * fringe)
 
 
 def hair_point(a: float, e: float, scale: float = 1.0) -> Vector:
@@ -183,17 +185,18 @@ def from_front(a: float) -> float:
     return abs((a - math.pi / 2 + math.pi) % (2 * math.pi) - math.pi)
 
 
-def bob(around: int = 44, along: int = 12) -> Part:
+def bob(around: int = 55) -> Part:
     """The hair as one thick shell: the outer surface rises from the lower edge to the crown, turns in over a rounded
     rim at the edge and comes back up on the inside. v runs 0 to 0.5 on the outside, 0.5 to 1 on the inside, so the
     painter can darken the inside."""
     seam = HAIR_SEAM
     rows: list[tuple[float, Callable[[float], Vector]]] = []
-    for i in range(along, -1, -1):
-        s = i / along
-        rows.append((0.5 - 0.5 * s, lambda a, s=s: hair_point(a, lerp_e(a, s))))
-    for i in range(1, along + 1):
-        s = i / along
+    for i in range(13, -1, -1):
+        s = i / 13
+        rows.append((0.5 - 0.5 * s, lambda a, s=s: swept_hair_point(a, s)))
+    rows.append((0.52, lambda a: hair_point(a, hair_edge(a) - 0.028, 0.974)))
+    for i in range(1, 6):
+        s = i / 5
         rows.append((0.5 + 0.5 * s, lambda a, s=s: hair_point(a, lerp_e(a, s), 0.9)))
     verts: list[Vector] = []
     params: list[tuple[float, float]] = []
@@ -232,23 +235,32 @@ def lerp_e(a: float, s: float) -> float:
     return edge + (math.pi / 2 * 0.97 - edge) * (1 - (1 - s) ** 1.15)
 
 
+def swept_hair_point(a: float, s: float) -> Vector:
+    twist = (0.48 + 0.34 * math.sin(a)) * smoothstep(0, 0.95, s)
+    return hair_point(a - twist, lerp_e(a - twist, s))
+
+
 def side_lock() -> Part:
     """The lock on her left that hangs straight down from the temple past the cheek to the jaw, clear of the face and
     flaring a little outward at its rounded tip."""
-    a = math.pi / 2 - 0.82
-    root = hair_point(a, -0.05)
-    pts = [root + Vector((-0.02, 0, 0.04)), head_point(head_t(2.2), a, 0.1), head_point(head_t(2.02), a + 0.02, 0.12), head_point(head_t(1.9), a + 0.04, 0.16)]
-    return rigid(
-        loft("side_lock", "lock", pts, ellipse(lambda t: 0.085 * (1 - 0.55 * t**1.5), lambda t: 0.04 * (1 - 0.4 * t)), 12, 10, (math.cos(a), -math.sin(a), 0)),
-        "head",
-    )
+    a = math.pi / 2 - 0.9
+    pts = [
+        hair_point(a - 0.12, 0.48, 0.85),
+        hair_point(a - 0.06, 0.04, 0.98),
+        head_point(head_t(2.19), a, 0.105),
+        Vector((0.415, -0.235, 2.025)),
+        Vector((0.345, -0.224, 1.945)),
+    ]
+    width = ((0, 0.054), (0.3, 0.092), (0.63, 0.09), (0.82, 0.062), (1, 0.013))
+    section = ellipse(lambda t: spline(width, t), lambda t: 0.012 + 0.035 * (1 - t**2))
+    return rigid(loft("side_lock", "lock", pts, section, 12, 10, (math.cos(a), -math.sin(a), 0)), "head")
 
 
 def crown_tuft() -> Part:
     """The tuft on the crown: a soft lock that rises and curls back."""
     base = HAIR_CENTRE + Vector((0, -0.1, HAIR_RADII[2] - 0.05))
-    pts = [base + Vector(p) for p in ((0, 0.02, -0.03), (0, 0.0, 0.14), (0, 0.06, 0.26), (0, 0.17, 0.3), (0, 0.25, 0.25))]
-    curl = loft("crown_tuft", "lock", pts, ellipse(lambda t: 0.045 * (1 - 0.6 * t) + 0.008, lambda t: 0.08 * (1 - 0.6 * t) + 0.008), 10, 12, (1, 0, 0))
+    pts = [base + Vector(p) for p in ((0, 0.02, -0.03), (-0.025, 0.0, 0.12), (-0.07, 0.06, 0.23), (-0.118, 0.17, 0.27), (-0.14, 0.25, 0.225))]
+    curl = loft("crown_tuft", "lock", pts, ellipse(lambda t: 0.068 * (1 - t**1.5) + 0.007, lambda t: 0.078 * (1 - t**1.6) + 0.009), 10, 12, (1, 0, 0))
     return rigid(curl, "head")
 
 
@@ -288,7 +300,7 @@ def face_parts() -> list[Part]:
     mouth = loft("mouth", "mouth", smile, ellipse(lambda t: 0.014 * math.sin(math.pi * t) + 0.004, lambda t: 0.01), 8, 10, (0, -1, 0))
     mouth.outline = False
     centre, look = eye(1)
-    ball = ellipsoid("eye", "eye", centre, (0.04, 0.098, 0.124), axis=look, around=18, along=10)
+    ball = ellipsoid("eye", "eye", centre + look * 0.006, (0.039, 0.11, 0.121), axis=look, around=18, along=10)
     ball.outline = False
     left = [rigid(ball, "eye.L")]
     return [rigid(skull, "head"), rigid(nose, "head"), rigid(mouth, "mouth")] + left + [mirror(p, "eye.R") for p in left]
@@ -299,11 +311,18 @@ def face_parts() -> list[Part]:
 
 def robe_parts() -> list[Part]:
     """The bell-shaped robe, the cowl and the pendant."""
+
+    def drape(t: float, a: float) -> tuple[float, float]:
+        fold = math.cos(6 * a + 0.65 * math.sin(2 * a) + 0.75 * t) * (1 - t) ** 1.3
+        side, front = math.cos(a), math.sin(a)
+        depth = ROBE_FRONT if front > 0 else ROBE_BACK
+        return (spline(ROBE_WIDTH, t) + 0.026 * fold) * side, (spline(depth, t) + 0.033 * fold) * front
+
     robe = loft(
         "robe",
         "robe",
         [(0, SEAT_Y - 0.06, ROBE_BOTTOM), (0, SEAT_Y + 0.02, ROBE_TOP)],
-        ellipse(lambda t: spline(ROBE_WIDTH, t), lambda t: spline(ROBE_FRONT, t), lambda t: spline(ROBE_BACK, t)),
+        drape,
         32,
         14,
         (0, -1, 0),
@@ -360,7 +379,11 @@ def leg_parts() -> list[Part]:
 def staff_parts() -> list[Part]:
     """A gold staff with a knob at the end, a collar below the head and a blue orb held in three gold prongs."""
     a, b = Vector((STAFF_LEFT, STAFF_Y, STAFF_Z)), Vector((STAFF_RIGHT, STAFF_Y, STAFF_Z))
-    shaft = loft("staff", "staff", [a, b], ellipse(lambda t: 0.035, lambda t: 0.035), 8, 10, (0, 0, 1))
+
+    def radius(t: float) -> float:
+        return 0.032 + 0.011 * smoothstep(0.76, 0.98, t) + 0.004 * (1 - smoothstep(0.05, 0.18, t))
+
+    shaft = loft("staff", "staff", [a, b], ellipse(radius, radius), 8, 10, (0, 0, 1))
     knob = ellipsoid("staff_knob", "gold", a + Vector((0.03, 0, 0)), (0.05, 0.055, 0.055), axis=(1, 0, 0), around=10, along=6)
     collar = ellipsoid("staff_collar", "gold", b + Vector((0.02, 0, 0)), (0.06, 0.07, 0.07), axis=(1, 0, 0), around=10, along=6)
     orb_c = b - Vector((ORB_RADIUS + 0.06, 0, 0))
@@ -376,6 +399,26 @@ def staff_parts() -> list[Part]:
 # The Cosmic Carpet.
 
 
+def bind_carpet_end(sheet: Part, start: int, v: float, around: int) -> None:
+    half, quarter = around // 2, around // 4
+    centre = len(sheet.verts) - start
+    sheet.verts.append(sheet.verts[start].lerp(sheet.verts[start + half], 0.5))
+    sheet.params.append((0.5, v))
+
+    def face(indices: tuple[int, ...]) -> None:
+        ordered = tuple(dict.fromkeys(indices if v else reversed(indices)))
+        sheet.faces.append(tuple(start + i for i in ordered))
+        sheet.uvs.append([((i / around) if i != centre else 0.25, v) for i in ordered])
+
+    for i in range(quarter, 3 * quarter):
+        if i in (half - 1, half):
+            continue
+        face((i, i + 1, (half - i - 1) % around, (half - i) % around))
+    middle = (half - 1, half, half + 1, around - 1, 0, 1)
+    for a, b in zip(middle, (*middle[1:], middle[0]), strict=True):
+        face((a, b, centre))
+
+
 def carpet() -> Part:
     """A thin slab lofted from the front edge to the back edge. Its sides and the ends curl up toward the corners."""
 
@@ -385,16 +428,20 @@ def carpet() -> Part:
         y = math.copysign(abs(s) ** (2 / CARPET_POWER), s) * CARPET_HALF_THICK
         side = abs(x) / CARPET_HALF_WIDTH
         ends = 1 - smoothstep(0.0, 0.14, t) + smoothstep(0.86, 1.0, t)
-        lift = CURL * side**12 * ends**3 + 0.02 * side**8 + 0.03 * ends * (1 - side) ** 2
+        lift = CURL * side**7 * ends**2 + 0.02 * side**6 + 0.024 * ends * (1 - side) ** 2
         return x, y + lift
 
-    sheet = loft(
-        "carpet", "carpet", [(0, CARPET_FRONT, CARPET_Z - CARPET_HALF_THICK), (0, CARPET_BACK, CARPET_Z - CARPET_HALF_THICK)], profile, 32, 20, (0, 0, 1)
-    )
+    around, length = 32, 20
+    path = [(0, y, CARPET_Z - CARPET_HALF_THICK) for y in (CARPET_FRONT, CARPET_BACK)]
+    sheet = loft("carpet", "carpet", path, profile, around, length, (0, 0, 1), caps=(False, False))
+    for p, (_, t) in zip(sheet.verts, sheet.params, strict=True):
+        p.y += 0.074 * (abs(p.x) / CARPET_HALF_WIDTH) ** 8 * (1 - 2 * t) ** 9
+    bind_carpet_end(sheet, 0, 0.0, around)
+    bind_carpet_end(sheet, around * length, 1.0, around)
     seat = Vector((0, SEAT_Y, CARPET_Z))
     c, s = math.cos(CARPET_PITCH), math.sin(CARPET_PITCH)
     sheet.verts = [seat + Vector((d.x, d.y * c + d.z * s, -d.y * s + d.z * c)) for d in (v - seat for v in sheet.verts)]
-    return along(flat(sheet, 32), CARPET_CHAIN, 0.1)
+    return along(sheet, CARPET_CHAIN, 0.1)
 
 
 def parts(_spec: dict[str, BoneSpec]) -> list[Part]:
