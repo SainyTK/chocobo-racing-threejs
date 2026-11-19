@@ -16,7 +16,7 @@ import math
 
 from mathutils import Vector
 
-from pipeline.geometry import Part, Vec, box, claw, curve, ellipse, ellipsoid, flat, line, loft, mirror, patch, superellipse
+from pipeline.geometry import Part, Vec, box, claw, curve, ellipse, ellipsoid, flat, lathe, line, loft, mirror, patch, superellipse
 from pipeline.scene import BoneSpec
 from pipeline.weights import along, rigid
 
@@ -136,10 +136,14 @@ def eye() -> tuple[Vector, Vector]:
 def head_parts() -> list[Part]:
     """The block head, the thick brim on top that overhangs the face as a heavy brow, and the two eyes."""
     parts = [rigid(head_block(), "head")]
-    slab = box("slab", "slab", (-0.54, -0.12, 3.68), (0.54, -0.12, 3.68), 0.56, 0.17, 4.5, 20, 4, up_hint=(0, 0, 1))
+    slab = rock("slab", "slab", [(-0.6, -0.12, 3.72), (0.01, -0.15, 3.74), (0.6, -0.11, 3.72)], (0.56, 0.19), (0, 0, 1), 30, 4.4, 0.08, 18, 8)
     parts.append(rigid(slab, "head"))
     centre, look = eye()
-    left = ellipsoid("eye", "eye", centre, (0.05, 0.17, 0.16), axis=look, around=12, along=4)
+    left = ellipsoid("eye", "eye", centre, (0.072, 0.183, 0.13), axis=look, around=16, along=5)
+    for vertex in left.verts:
+        across = vertex.x - centre.x
+        rise = vertex.z - centre.z
+        vertex.z = centre.z + min(rise, 0.066) + 0.44 * across
     left.outline = False
     rigid(left, "eye.L")
     return [*parts, left, mirror(left, "eye.R")]
@@ -152,15 +156,18 @@ def torso_parts() -> list[Part]:
     along(body, [("hips", 0), ("chest", 0.35)], 0.1)
     # One broad rock across the upper back, under the head and between the shoulders: from the chase camera the
     # back reads as one smooth mass, which many small rocks would break into a grid of blotches.
-    back = rock("back", "rock", [(-0.6, 0.46, 2.36), (0.6, 0.46, 2.36)], (0.34, 0.3), (0, 0, 1), 5, 2.2, 0.0, 16, 10)
+    back = rock("back", "back", [(-0.74, 0.49, 2.29), (0.0, 0.67, 2.38), (0.71, 0.5, 2.32)], (0.33, 0.27), (0, 0, 1), 5, 2.7, 0.08, 16, 8)
     parts = [rigid(pelvis, "hips"), body, rigid(back, "chest")]
     left: list[Part] = []
     pec = rock("pec", "rock", [(0.04, -0.26, 2.46), (0.7, -0.26, 2.46)], (0.33, 0.3), (0, 0, 1), 4, 3.0, 0.05, 14, 8)
     left.append(rigid(pec, "chest"))
     # Round boulders whose tops sit level with the eyes, as in the select screen and the cutscenes.
-    shoulder = rock("shoulder", "shoulder", [(0.74, 0.12, 2.98), (1.4, 0.12, 2.96)], (0.58, 0.56), (0, 0, 1), 7, 2.0, 0.03, 18, 10)
+    shoulder = rock("shoulder", "shoulder", [(0.64, 0.12, 3.01), (1.05, 0.13, 2.99), (1.48, 0.1, 2.86)], (0.54, 0.53), (0, 0, 1), 7, 2.45, 0.12, 16, 8)
     left.append(rigid(shoulder, "arm.L"))
-    return parts + left + [mirror(p, p.name + ".R") for p in left]
+    right = [mirror(p, p.name + ".R") for p in left]
+    for boulder in right:
+        boulder.uvs = [[(1 - u, 1 - v) for u, v in face] for face in boulder.uvs]
+    return parts + left + right
 
 
 def arm_parts() -> list[Part]:
@@ -196,8 +203,8 @@ def arm_parts() -> list[Part]:
 
 def leg_parts() -> list[Part]:
     """Short rock legs, mostly hidden in the tub: knees up under the dash, feet on the floor."""
-    thigh = rock("thigh", "rock", [J["hip"], (0.48, -0.2, 1.46), J["knee"]], (0.3, 0.3), (0, 0, 1), 15, 3.0, 0.04, 10, 5)
-    shin = rock("shin", "rock", [J["knee"], (0.52, -0.66, 1.16), J["ankle"]], (0.27, 0.27), (0, -1, 0), 16, 3.0, 0.04, 10, 5)
+    thigh = rock("thigh", "rock", [J["hip"], (0.48, -0.2, 1.46), J["knee"]], (0.3, 0.3), (0, 0, 1), 15, 3.0, 0.04, 8, 4)
+    shin = rock("shin", "rock", [J["knee"], (0.52, -0.66, 1.16), J["ankle"]], (0.27, 0.27), (0, -1, 0), 16, 3.0, 0.04, 8, 4)
     parts = [rigid(thigh, "thigh.L"), rigid(shin, "shin.L")]
     return parts + [mirror(p, p.name + ".R") for p in parts]
 
@@ -215,7 +222,8 @@ def tyre(name: str, axle: Vector, bone: str) -> list[Part]:
         return WHEEL_RADIUS * curve(shape, t)
 
     tyre = flat(loft(name, "tyre", [axle - Vector((w * out, 0, 0)), axle + Vector((w * out, 0, 0))], ellipse(r, r), 22, 6, (0, 0, 1)), 22)
-    hub = ellipsoid(name + "_hub", "hub", axle + Vector((w * out + 0.02, 0, 0)), (0.06, 0.3, 0.3), axis=(out, 0, 0), around=14, along=4)
+    profile = [(-0.008, 0.28), (0.02, 0.31), (0.044, 0.296), (0.046, 0.254), (0.012, 0.215), (0.016, 0.113), (0.052, 0.093), (0.06, 0.076), (0.06, 0)]
+    hub = lathe(name + "_hub", "hub", axle + Vector((w * out, 0, 0)), (out, 0, 0), profile, 16)
     hub.outline = False
     return [rigid(tyre, bone), rigid(hub, bone)]
 
@@ -246,8 +254,8 @@ def jeep_parts() -> list[Part]:
     """Tub, hood with the teal grille face, headlights, bumpers, the rear panel with tail lights and exhaust stacks,
     the seat back, the steering wheel and the four tyres."""
     mid, half = (TUB_TOP + TUB_BOTTOM) / 2, (TUB_TOP - TUB_BOTTOM) / 2
-    tub = box("tub", "body", (0, 1.28, mid), (0, -0.96, mid), 0.8, half, 5.0, 24, 6)
-    hood = box("hood", "body", (0, -0.9, mid - 0.04), (0, -1.56, mid - 0.04), 0.72, half - 0.08, 5.0, 24, 3)
+    tub = box("tub", "tub", (0, 1.28, mid), (0, -0.96, mid), 0.8, half, 5.0, 20, 2)
+    hood = box("hood", "hood", (0, -0.9, mid - 0.04), (0, -1.56, mid - 0.04), 0.72, half - 0.08, 5.0, 24, 2)
     parts = [rigid(tub, "jeep"), rigid(hood, "jeep")]
     grille = patch(
         "grille",
@@ -258,8 +266,8 @@ def jeep_parts() -> list[Part]:
             line((0.62, -1.575, 1.04), (-0.62, -1.575, 1.04)),
             line((0.62, -1.575, 0.58), (0.62, -1.575, 1.04)),
         ),
-        6,
-        4,
+        1,
+        1,
     )
     grille.outline = False
     flip(grille)
@@ -272,8 +280,8 @@ def jeep_parts() -> list[Part]:
             line((-0.74, 1.296, TUB_TOP - 0.02), (0.74, 1.296, TUB_TOP - 0.02)),
             line((-0.74, 1.296, 0.5), (-0.74, 1.296, TUB_TOP - 0.02)),
         ),
-        6,
-        4,
+        1,
+        1,
     )
     tail.outline = False
     flip(tail)
@@ -289,12 +297,18 @@ def jeep_parts() -> list[Part]:
     left: list[Part] = []
     lamp = ellipsoid("lamp", "lamp", (0.44, -1.6, 0.9), (0.05, 0.14, 0.14), axis=(0, -1, 0), around=12, along=4)
     left.append(rigid(lamp, "jeep"))
-    tail_light = ellipsoid("tail_light", "tail_light", (0.6, 1.32, 1.08), (0.04, 0.1, 0.1), axis=(0, 1, 0), around=10, along=3)
+    tail_light = ellipsoid("tail_light", "tail_light", (0.46, 1.32, 1.08), (0.048, 0.099, 0.085), axis=(0, 1, 0), around=12, along=4)
     left.append(rigid(tail_light, "jeep"))
     stack = loft("stack", "metal", [(0.62, 1.3, 0.56), (0.64, 1.36, 1.1), (0.66, 1.36, 1.42)], ellipse(lambda t: 0.075, lambda t: 0.075), 10, 6, (0, 1, 0))
-    tip = loft(
-        "stack_tip", "copper", [(0.66, 1.36, 1.38), (0.66, 1.36, 1.56)], ellipse(lambda t: 0.095 - 0.02 * t, lambda t: 0.095 - 0.02 * t), 10, 2, (0, 1, 0)
+    tip = lathe(
+        "stack_tip",
+        "copper",
+        (0.66, 1.36, 1.38),
+        (0, 0, 1),
+        [(0, 0.081), (0.13, 0.091), (0.16, 0.104), (0.18, 0.101), (0.18, 0.071), (0.098, 0.062), (0.098, 0)],
+        12,
     )
+    tip.outline = False
     left += [rigid(stack, "jeep"), rigid(tip, "jeep")]
     left.append(rigid(fender("fender_front", Vector((WHEEL_X - 0.03, FRONT_Y, AXLE_Z))), "jeep"))
     # Over the rear tyres only a thin ledge, so the chase camera sees them whole with a blue line on top, as in the
@@ -302,6 +316,8 @@ def jeep_parts() -> list[Part]:
     top = AXLE_Z + WHEEL_RADIUS + 0.06
     ledge = box("fender_rear", "body", (WHEEL_X - 0.04, REAR_Y + 0.2, top), (WHEEL_X - 0.04, REAR_Y - 0.5, top), 0.28, 0.035, 4.0, 10)
     left.append(rigid(ledge, "jeep"))
+    step = box("running_board", "body", (0.86, 0.36, 0.55), (0.86, -0.39, 0.55), 0.15, 0.046, 4.5, 8)
+    left.append(rigid(step, "jeep"))
     left += tyre("wheel_front", Vector((WHEEL_X, FRONT_Y, AXLE_Z)), "wheel_front.L")
     left += tyre("wheel_rear", Vector((WHEEL_X, REAR_Y, AXLE_Z)), "wheel_rear.L")
     return parts + left + [mirror(p, p.name + ".R") for p in left]
