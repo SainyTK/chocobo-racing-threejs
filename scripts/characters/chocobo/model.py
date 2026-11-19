@@ -1,25 +1,17 @@
-"""Chocobo on the Jet-Blades CR, after the PS1 Chocobo Racing (1999) model and the official model sheet.
-
-A yellow super-deformed chick whose head is the biggest mass, big navy eyes, an orange beak, a green bandana, three
-crest tufts, small fanned wings and tail, standing on rocket roller skates: blue boots with white cuffs and gold rivets
-on a chassis with a silver front fender, a red engine block, black wheels and a silver exhaust on the outer side.
-Armature space: +X left, -Y forward, +Z up, in game metres.
-"""
-
 from __future__ import annotations
 
 import math
 
 from mathutils import Vector
 
-from bird.model import Bird, Clump, Feather
-from bird.model import parts as bird_parts
+from bird.model import Bird, body, leg_parts
 from bird.model import skeleton as bird_skeleton
-from pipeline.geometry import Part, ellipse, ellipsoid, loft, mirror, superellipse
+from pipeline.geometry import Part
 from pipeline.scene import BoneSpec
-from pipeline.weights import rigid
 
-H = math.pi / 2
+from .jet_blades import FRONT_WHEEL, REAR_WHEEL, skate_parts
+from .plumage import bandana, crest, face, tail_fan, wings
+
 BIRD = Bird(
     base=0.8,
     height=2.32,
@@ -67,48 +59,18 @@ BIRD = Bird(
     ),
     neck=0.31,
     eye=(0.66, 1.04),
-    eye_radii=(0.13, 0.19, 0.28),
+    eye_radii=(0.13, 0.222, 0.292),
     beak=0.585,
     beak_size=(0.37, 0.33, 0.25),
     shoulder=0.2,
     hip=(0.44, 0.07),
     ankle=(0.72, 0.0, 0.66),
-    crest=(
-        Feather(0.98, -H, (0, 0.3, 1), 0.56, 0.22),
-        Feather(0.94, -H - 0.8, (-0.35, 0.6, 0.8), 0.36, 0.17),
-        Feather(0.94, -H + 0.8, (0.35, 0.6, 0.8), 0.36, 0.17),
-    ),
-    tufts=(Feather(0.87, 0.15, (0.7, 0.05, 1), 0.3, 0.16),),
-    tail=(
-        Feather(0.06, -H - 0.45, (-0.6, 1, 0.1), 0.36, 0.13),
-        Feather(0.06, -H, (0, 1, 0.2), 0.42, 0.14),
-        Feather(0.06, -H + 0.45, (0.6, 1, 0.1), 0.36, 0.13),
-    ),
-    wing=(
-        Feather(0.16, 0, (1, 0.25, 0.85), 0.52, 0.17),
-        Feather(0.05, 0, (1, 0.3, 0.3), 0.62, 0.17),
-        Feather(-0.06, 0, (1, 0.35, -0.2), 0.58, 0.16),
-        Feather(-0.16, 0, (0.9, 0.4, -0.7), 0.46, 0.15),
-    ),
-    scarf=(0.35, 0.05, 0.43),
-    # Feather puffs give the original's race view its bumpy outline. They sit only where the outline is seen from
-    # behind (the upper corners and the sides of the head): puffs in the middle of the back break the toon shading
-    # into blotches there.
-    clumps=(
-        Clump(0.79, -0.55, 0.6, 0.22),
-        Clump(0.6, -0.25, 0.62, 0.2),
-    ),
+    crest=(),
+    tufts=(),
+    wing=(),
+    tail=(),
+    scarf=(0.35, 0.095, 0.40),
 )
-
-FOOT_X = 0.72
-"""Skate centre line, measured from the middle: the skates sit under the edges of the body, as in the race view."""
-FRONT_WHEEL = (Vector((FOOT_X, -0.46, 0.14)), 0.14, 0.17)
-REAR_WHEEL = (Vector((FOOT_X, 0.44, 0.33)), 0.33, 0.52)
-"""(centre, radius, width) of each skate's wheels. The big rear wheel is what the chase camera sees most."""
-POD = 0.1
-"""Half width of the red engine block on the inner side of the rear wheel."""
-MUFFLER = (Vector((FOOT_X + 0.24, 0.12, 0.5)), Vector((FOOT_X + 0.34, 0.3, 0.56)), Vector((FOOT_X + 0.36, 0.66, 0.7)))
-"""The exhaust's path along the outer side of the skate, from the engine to the tip."""
 
 
 def skeleton() -> dict[str, BoneSpec]:
@@ -127,83 +89,20 @@ def skeleton() -> dict[str, BoneSpec]:
     return bones
 
 
-def wheel(name: str, centre: Vector, r: float, width: float, bone: str) -> list[Part]:
-    """A tyre lofted across its axle, with a silver hub cap on the outside."""
-    tyre = loft(
-        name,
-        "tyre",
-        [centre - Vector((width / 2, 0, 0)), centre + Vector((width / 2, 0, 0))],
-        lambda t, a: (r * (0.9 + 0.1 * math.sin(math.pi * t) ** 0.5) * math.cos(a), r * (0.9 + 0.1 * math.sin(math.pi * t) ** 0.5) * math.sin(a)),
-        16,
-        4,
-        (0, 0, 1),
-    )
-    hub = loft(
-        name + "_hub",
-        "metal",
-        [centre + Vector((width / 2 - 0.01, 0, 0)), centre + Vector((width / 2 + 0.025, 0, 0))],
-        ellipse(lambda t: r * 0.5, lambda t: r * 0.5),
-        12,
-        1,
-        (0, 0, 1),
-    )
-    hub.outline = False
-    return [rigid(tyre, bone), rigid(hub, bone)]
-
-
-def skate_parts() -> list[Part]:
-    """The left Jet-Blade; the right is its mirror image."""
-    x = FOOT_X
-    boot = loft(
-        "boot",
-        "boot",
-        [(x, -0.06, 0.3), (x, -0.04, 0.52), (x, -0.02, 0.76)],
-        ellipse(
-            lambda t: 0.28 + 0.05 * math.sin(math.pi * min(1.0, t * 1.3)) - 0.03 * t,
-            lambda t: 0.44 - 0.22 * min(1.0, t * 1.5) + 0.04 * math.sin(math.pi * t),
-            lambda t: 0.28 + 0.04 * math.sin(math.pi * t) - 0.05 * t,
-        ),
-        16,
-        10,
-        (0, -1, 0),
-    )
-    cuff = loft("cuff", "cuff", [(x, -0.02, 0.73), (x, -0.02, 0.79)], ellipse(lambda t: 0.275, lambda t: 0.255), 20, 2, (0, -1, 0))
-    sole = loft(
-        "sole",
-        "metal",
-        [(x, -0.52, 0.22), (x, -0.05, 0.3), (x, 0.2, 0.32)],
-        superellipse(lambda t: 0.18, lambda t: 0.06),
-        12,
-        8,
-        (0, 0, 1),
-    )
-    fender = ellipsoid("fender", "metal", (x, -0.46, 0.23), (0.2, 0.15, 0.11), axis=(0, -1, 0.15), around=14, along=8)
-    # The red engine sits on the inner side of the rear wheel, so from behind the red blocks show between the two
-    # wide black tyres, under the blue boots.
-    rear, r, w = REAR_WHEEL
-    pod = loft(
-        "engine_pod",
-        "engine",
-        [
-            (x - w / 2 - POD, rear.y - 0.2, rear.z + 0.06),
-            (x - w / 2 - POD, rear.y + 0.1, rear.z + 0.04),
-            (x - w / 2 - POD, rear.y + 0.34, rear.z),
-        ],
-        superellipse(lambda t: POD, lambda t: 0.18 - 0.04 * t),
-        12,
-        6,
-        (0, 0, 1),
-    )
-    head = ellipsoid("engine_head", "metal", (x, rear.y - 0.16, rear.z + r + 0.02), (0.12, 0.1, 0.07), axis=(0, 1, 0), around=12, along=6)
-    muffler = loft("muffler", "metal", MUFFLER, ellipse(lambda t: 0.05 + 0.035 * min(1.0, t * 2), lambda t: 0.05 + 0.035 * min(1.0, t * 2)), 10, 10, (0, -1, 0))
-    d = (MUFFLER[2] - MUFFLER[1]).normalized()
-    tip = loft(
-        "muffler_tip", "tip", [MUFFLER[2] - d * 0.02, MUFFLER[2] + d * 0.08], ellipse(lambda t: 0.095 - 0.02 * t, lambda t: 0.095 - 0.02 * t), 12, 2, (0, -1, 0)
-    )
-    left = [rigid(p, "foot.L") for p in (boot, cuff, sole, fender, pod, head, muffler, tip)]
-    left += wheel("wheel_front", *FRONT_WHEEL, "wheel_front.L") + wheel("wheel_rear", *REAR_WHEEL, "wheel_rear.L")
-    return left + [mirror(p, p.name + ".R") for p in left]
+def plumage_body() -> Part:
+    plumage = body(BIRD, 40, 32)
+    for vertex, (u, t) in zip(plumage.verts, plumage.params, strict=True):
+        angle = abs(math.remainder((u - 0.5) * math.tau, math.tau))
+        swell = 0.0
+        for level, azimuth, width, height, offset in ((0.80, 1.72, 0.88, 0.16, 0.158), (0.60, 1.62, 0.81, 0.16, 0.17)):
+            dz = (t - level) / height
+            da = (angle - azimuth + 0.25 * dz) / width
+            weight = max(0.0, 1 - dz * dz - da * da)
+            swell += offset * weight**1.55
+        radial = Vector((vertex.x, vertex.y, 0)).normalized()
+        vertex += radial * swell
+    return plumage
 
 
 def parts(_spec: dict[str, BoneSpec]) -> list[Part]:
-    return bird_parts(BIRD) + skate_parts()
+    return [plumage_body(), *face(BIRD), *crest(), *wings(BIRD), *tail_fan(), bandana(BIRD), *leg_parts(BIRD), *skate_parts()]
