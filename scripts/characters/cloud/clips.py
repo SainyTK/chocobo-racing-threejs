@@ -10,10 +10,10 @@ from __future__ import annotations
 import math
 from collections.abc import Sequence
 
-from mathutils import Vector
+from mathutils import Euler, Vector
 
 from cloud.model import SWORD_DIR, SWORD_GUARD, J
-from pipeline.anim import Clip, Pose, mirrored
+from pipeline.anim import Clip, Pose, aim, mirrored
 
 TAU = math.tau
 V3 = tuple[float, float, float]
@@ -44,28 +44,55 @@ def envelope(t: float, seconds: float) -> float:
     return math.sin(math.pi * min(1.0, max(0.0, t / seconds)))
 
 
+def hold_bars(pose: Pose) -> Pose:
+    hips, chest = Vector(J["hips"]), Vector(J["chest"])
+    pelvis_rotation = Euler(pose["hips"][0]).to_quaternion()
+    torso_rotation = pelvis_rotation @ Euler(pose["chest"][0]).to_quaternion()
+    chest_position = hips + pelvis_rotation @ (chest - hips)
+    for side, sign in (("L", 1), ("R", -1)):
+        reflect = Vector((sign, 1, 1))
+        shoulder, elbow, wrist = [Vector(J[joint]) * reflect for joint in ("shoulder", "elbow", "wrist")]
+        upper, lower = elbow - shoulder, wrist - elbow
+        target = torso_rotation.inverted() @ (wrist - chest_position) - (shoulder - chest)
+        axis = target.normalized()
+        reach = min(target.length, upper.length + lower.length - 0.0001)
+        run = (reach**2 + upper.length_squared - lower.length_squared) / (2 * reach)
+        bend = (upper - axis * upper.dot(axis)).normalized()
+        elbow_offset = axis * run + bend * math.sqrt(max(0, upper.length_squared - run**2))
+        arm, turn = aim(upper, elbow_offset)
+        forearm, hand = aim(lower, axis * reach - elbow_offset, turn)
+        pose[f"arm.{side}"] = (arm, (0, 0, 0))
+        pose[f"forearm.{side}"] = (forearm, (0, 0, 0))
+        pose[f"hand.{side}"] = (tuple((torso_rotation @ hand).inverted().to_euler()), (0, 0, 0))
+    return pose
+
+
 def idle(t: float) -> Pose:
     """Waiting at the start: sitting up a little, breathing, glancing about."""
     p = t / 3.0
     breath = math.sin(TAU * p * 2)
-    return {
-        "hips": ((-0.04, 0, 0), (0, 0, 0)),
-        "chest": ((-0.04 + 0.025 * breath, 0, 0), (0, 0, 0)),
-        "head": ((0.04 - 0.02 * breath, 0, 0.18 * math.sin(TAU * p)), (0, 0, 0)),
-        "bike": ((0, 0, 0), (0, 0, 0.012 * math.sin(TAU * p * 6))),
-    }
+    return hold_bars(
+        {
+            "hips": ((-0.04, 0, 0), (0, 0, 0)),
+            "chest": ((-0.04 + 0.025 * breath, 0, 0), (0, 0, 0)),
+            "head": ((0.04 - 0.02 * breath, 0, 0.18 * math.sin(TAU * p)), (0, 0, 0)),
+            "bike": ((0, 0, 0), (0, 0, 0.012 * math.sin(TAU * p * 6))),
+        }
+    )
 
 
 def ride(t: float) -> Pose:
     """Racing: hunched over the tank, head up, the body rocking a little with the road."""
     p = t / 0.8
     rock = math.sin(TAU * p)
-    return {
-        "hips": ((0.05, 0, 0), (0, 0, 0)),
-        "chest": ((0.06 + 0.02 * rock, 0, 0.02 * rock), (0, 0, 0)),
-        "neck": ((-0.06, 0, 0), (0, 0, 0)),
-        "head": ((-0.1 - 0.02 * rock, 0, 0), (0, 0, 0)),
-    } | mirrored({"thigh.L": ((0, 0, 0.03), (0, 0, 0))})
+    return hold_bars(
+        {
+            "hips": ((0.05, 0, 0), (0, 0, 0)),
+            "chest": ((0.06 + 0.02 * rock, 0, 0.02 * rock), (0, 0, 0)),
+            "neck": ((-0.06, 0, 0), (0, 0, 0)),
+            "head": ((-0.1 - 0.02 * rock, 0, 0), (0, 0, 0)),
+        }
+    ) | mirrored({"thigh.L": ((0, 0, 0.03), (0, 0, 0))})
 
 
 def cast(t: float) -> Pose:
