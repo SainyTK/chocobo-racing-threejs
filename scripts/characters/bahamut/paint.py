@@ -53,17 +53,17 @@ def jaw(u: np.ndarray, v: np.ndarray) -> np.ndarray:
 def torso(u: np.ndarray, v: np.ndarray) -> np.ndarray:
     a = angle(u)
     front = np.sin(a)
-    belly = np.clip((front - 0.25) * 3.2, 0, 1)
+    edge = 0.28 + 0.14 * np.cos(np.pi * v) ** 2
+    belly = np.clip((front - edge) * 12, 0, 1)
     img = mix(fill(BLUE, u), fill(BLUE_LIGHT, u), np.clip(-front - 0.7, 0, 1) * 0.6)
-    plates = mix(fill(GREEN, u), fill(GREEN_LIGHT, u), np.full_like(u, 0.25))
-    # Six belly plates from the pelvis to the throat, each with a light rim and a dark groove.
-    phase = (v - 0.08) / 0.82 * 6
+    crown = np.clip(1 - np.abs(np.cos(a)), 0, 1)
+    phase = (v - 0.08) / 0.82 * 6 + crown * 0.37
     within = np.mod(phase, 1)
-    plates = mix(plates, fill(GREEN_LIGHT, u), np.clip(1 - within * 6, 0, 1) * 0.7)
-    plates = mix(plates, fill(GREEN_DARK, u), np.clip((within - 0.86) * 9, 0, 1) * (phase > 0) * (phase < 6))
+    plates = mix(fill(GREEN, u), fill(GREEN_LIGHT, u), 0.12 + 0.34 * crown * within)
+    plates = mix(plates, fill(GREEN_LIGHT, u), band(within, 0.18, 0.045, 0.075) * 0.57)
+    plates = mix(plates, fill(GREEN_DARK, u), np.clip(1 - within * 7, 0, 1) * 0.94)
     img = mix(img, plates, belly)
-    # A blue rim line round the plated area.
-    return mix(img, fill(BLUE_DARK, u), band(front, 0.25, 0.06, 0.03) * 0.8)
+    return mix(img, fill(BLUE_DARK, u), band(front - edge, 0, 0.035, 0.025) * 0.68)
 
 
 def tail(u: np.ndarray, v: np.ndarray) -> np.ndarray:
@@ -116,15 +116,19 @@ def horn(u: np.ndarray, v: np.ndarray) -> np.ndarray:
 
 def wing_bone(u: np.ndarray, v: np.ndarray) -> np.ndarray:
     up = np.sin(angle(u))
-    return mix(mix(fill(BLUE, u), fill(BLUE_LIGHT, u), np.clip(up, 0, 1) * 0.5), fill(BLUE_DARK, u), np.clip(-up, 0, 1) * 0.5)
+    ridge = np.clip((up + 0.12) * 1.45, 0, 1)
+    img = mix(fill(BLUE, u), fill(BLUE_LIGHT, u), ridge * (0.58 + 0.24 * v))
+    return mix(img, fill(BLUE_DARK, u), np.clip(-up, 0, 1) * 0.52)
 
 
-def membrane(base: str, edge: str, vein: str):
+def membrane(base: str, edge: str, highlight: str) -> Painter:
     def painter(u: np.ndarray, v: np.ndarray) -> np.ndarray:
-        img = mix(fill(base, u), fill(edge, u), np.clip((u - 0.45) * 1.6, 0, 1))
-        # A soft lighter sheen near the bones and a darker trailing hem.
-        img = mix(img, fill(vein, u), np.clip(1 - u * 2.5, 0, 1) * 0.35)
-        return mix(img, fill(edge, u), np.clip((u - 0.92) * 14, 0, 1))
+        arch = np.maximum(0, np.sin(np.pi * v)) ** 0.82
+        fullness = arch * np.sin(np.pi * (0.15 + 0.78 * u))
+        img = mix(fill(base, u), fill(highlight, u), fullness * 0.59)
+        img = mix(img, fill(edge, u), (1 - arch) ** 2 * 0.54 + (1 - u) ** 3 * 0.22)
+        img = mix(img, fill(highlight, u), band(u, 0.935, 0.012, 0.025) * arch * 0.35)
+        return mix(img, fill(edge, u), np.clip((u - 0.952) * 21, 0, 1) * 0.85)
 
     return painter
 

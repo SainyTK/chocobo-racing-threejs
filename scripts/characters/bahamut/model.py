@@ -12,9 +12,11 @@ import math
 
 from mathutils import Vector
 
-from pipeline.geometry import Part, claw, curve, ellipse, ellipsoid, line, loft, mirror, patch, polyline, sag, thicken
+from pipeline.geometry import Part, claw, curve, ellipse, ellipsoid, loft, mirror, superellipse
 from pipeline.scene import BoneSpec
-from pipeline.weights import Bones, along, nearest, rigid
+from pipeline.weights import along, rigid
+
+from .wings import wing_parts
 
 # Joint positions, left side only; the right side mirrors in x.
 J = {
@@ -80,10 +82,6 @@ def skeleton() -> dict[str, BoneSpec]:
             f"finger3.{side}": (m(J["wing_wrist"]), m(J["finger3"]), f"wing_fore.{side}"),
         }
     return bones
-
-
-def bone_segments(spec: dict[str, BoneSpec]) -> Bones:
-    return {k: (Vector(h), Vector(t)) for k, (h, t, _) in spec.items()}
 
 
 HEAD_PIVOT, HEAD_SCALE = Vector((0, -0.1, 2.62)), 1.12
@@ -172,8 +170,8 @@ def head_parts() -> list[Part]:
     main = loft(
         "horn",
         "horn",
-        [(0.3, -0.06, 3.02), (0.46, 0.06, 3.2), (0.6, 0.22, 3.4), (0.68, 0.42, 3.54)],
-        ellipse(lambda t: 0.1 * (1 - t) ** 0.8 + 0.008, lambda t: 0.08 * (1 - t) ** 0.8 + 0.008),
+        [(0.3, -0.06, 3.02), (0.46, 0.025, 3.17), (0.59, 0.14, 3.36), (0.68, 0.42, 3.54)],
+        ellipse(lambda t: 0.119 * (1 - t) ** 0.84 + 0.004, lambda t: 0.096 * (1 - t) ** 0.84 + 0.004),
         10,
         10,
         (0, 0, 1),
@@ -194,8 +192,11 @@ def head_parts() -> list[Part]:
     brow = loft(
         "brow",
         "crest",
-        [centre + look * 0.05 + Vector((0, 0, 0.13 - abs(s) * 0.1)) + side * s for s in (0.26, 0.1, -0.06, -0.24)],
-        ellipse(lambda t: 0.095 * math.sin(math.pi * (0.15 + 0.7 * t)) + 0.02, lambda t: 0.055 * math.sin(math.pi * (0.15 + 0.7 * t)) + 0.015),
+        [
+            centre + side * span + look * relief + Vector((0, 0, rise))
+            for span, relief, rise in ((0.31, -0.045, 0.15), (0.17, 0.052, 0.16), (-0.045, 0.072, 0.113), (-0.24, -0.022, 0.052))
+        ],
+        superellipse(lambda t: 0.107 * math.sin(math.pi * t) ** 0.68 + 0.013, lambda t: 0.058 * math.sin(math.pi * t) ** 0.65 + 0.01, power=2.8),
         8,
         10,
         (0, 0, 1),
@@ -280,58 +281,5 @@ def arm_parts() -> list[Part]:
     return parts + [mirror(p, p.name + ".R") for p in parts]
 
 
-def wing_parts(bones: Bones) -> list[Part]:
-    """Arm bones of the wing, a clawed wrist and three membrane panels with scalloped trailing edges."""
-    root, elbow, wrist = (Vector(J[k]) for k in ("wing", "wing_elbow", "wing_wrist"))
-    f1, f2, f3, flank = (Vector(J[k]) for k in ("finger1", "finger2", "finger3", "flank"))
-    parts: list[Part] = []
-    upper = loft(
-        "wing_arm",
-        "wing_bone",
-        [root, root.lerp(elbow, 0.5) + Vector((0, 0, 0.08)), elbow, elbow.lerp(wrist, 0.5) + Vector((0, 0, 0.06)), wrist],
-        ellipse(lambda t: 0.12 - t * 0.06, lambda t: 0.12 - t * 0.06),
-        8,
-        14,
-        (0, -1, 0),
-    )
-    along(upper, [("wing.L", 0), ("wing_fore.L", 0.5)], 0.08)
-    parts.append(upper)
-    knuckle = ellipsoid("wing_knuckle", "wing_bone", wrist, (0.1, 0.09, 0.09), axis=(1, 0, 0), around=8, along=5)
-    parts.append(rigid(knuckle, "wing_fore.L"))
-    for i, tip in enumerate((f1, f2, f3)):
-        bone = loft(
-            f"finger{i + 1}",
-            "wing_bone",
-            [wrist, wrist.lerp(tip, 0.55) + Vector((0, 0, 0.05)), tip],
-            ellipse(lambda t: 0.055 * (1 - t) + 0.014, lambda t: 0.055 * (1 - t) + 0.014),
-            6,
-            8,
-            (0, 0, 1),
-        )
-        parts.append(rigid(bone, f"finger{i + 1}.L"))
-    for i, d in enumerate(((0.1, -1, 0.5), (0.45, -0.9, 0.5), (0.85, -0.5, 0.4))):
-        c = claw(f"wing_claw{i}", "claw", wrist + Vector((0.02, -0.04, 0.06)), d, 0.2, 0.045, (0, 0, -1))
-        parts.append(rigid(c, "wing_fore.L"))
-    # Membranes: two fans from the wrist between the fingers, and a quad from the arm back to the flank.
-    sheets = [
-        patch("membrane_a", "membrane", (line(wrist, f1), sag(f1, f2, 0.28, wrist), line(wrist, f2), line(wrist, wrist)), 8, 6),
-        patch("membrane_b", "membrane", (line(wrist, f2), sag(f2, f3, 0.26, wrist), line(wrist, f3), line(wrist, wrist)), 8, 6),
-        patch(
-            "membrane_c",
-            "membrane",
-            (line(root, flank), sag(flank, f3, 0.3, elbow), line(wrist, f3), polyline([root, elbow, wrist])),
-            7,
-            10,
-        ),
-    ]
-    for sheet in sheets:
-        top, bottom = thicken(sheet, 0.035, "membrane_top", "membrane_bottom", (0, 0.15, 1))
-        for p in (top, bottom):
-            nearest(p, bones, ["wing.L", "wing_fore.L", "finger1.L", "finger2.L", "finger3.L", "chest"], 3.0)
-            parts.append(p)
-    return parts + [mirror(p, p.name.replace(".L", "") + ".R") for p in parts]
-
-
 def parts(spec: dict[str, BoneSpec]) -> list[Part]:
-    bones = bone_segments(spec)
-    return head_parts() + torso_parts() + tail_parts() + leg_parts() + arm_parts() + wing_parts(bones)
+    return head_parts() + torso_parts() + tail_parts() + leg_parts() + arm_parts() + wing_parts(spec, Vector(J["flank"]))
