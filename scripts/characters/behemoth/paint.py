@@ -64,9 +64,16 @@ def torso(u: np.ndarray, v: np.ndarray) -> np.ndarray:
     front, side = np.sin(a), np.cos(a)
     back = np.clip(-front, 0, 1)
     img = fur(u, (v - 0.5) * 0.8)
-    stripes = sum(band(v, c, 0.065, 0.012) * np.clip((back - w) * 5, 0, 1) for c, w in ((0.55, 0.3), (0.66, 0.16), (0.77, 0.1), (0.88, 0.1)))
-    stripes = np.clip(stripes, 0, 1) * np.clip((np.abs(side) - 0.07) * 20, 0, 1)
-    img = mix(img, fill(STRIPE, u), stripes)
+    reach = np.abs(side)
+    sweep = 0.058 * reach - 0.145 * reach**2.8
+    stripes = np.zeros_like(v)
+    for centre, width, span in ((0.51, 0.069, 0.82), (0.635, 0.083, 0.97), (0.76, 0.076, 0.95), (0.875, 0.062, 0.87)):
+        taper = np.clip(1 - (reach / span) ** 3, 0, 1)
+        stripe = band(v - sweep, centre, width * taper, 0.008)
+        stripes = np.maximum(stripes, stripe * np.clip((span - reach) * 35, 0, 1))
+    stripes *= np.clip(back * 6, 0, 1) * np.clip((reach - 0.082) * 30, 0, 1)
+    gold = mix(fill(STRIPE, u), fill(MANE, u), 0.25 * back)
+    img = mix(img, gold, stripes)
     # A dark red line down the spine, between the red spines.
     img = mix(img, fill(RED_DARK, u), band(side, 0, 0.07, 0.03) * np.clip((back - 0.6) * 4, 0, 1) * np.clip((v - 0.3) * 5, 0, 1) * 0.8)
     # A slightly lighter belly.
@@ -75,8 +82,9 @@ def torso(u: np.ndarray, v: np.ndarray) -> np.ndarray:
 
 def tail(u: np.ndarray, v: np.ndarray) -> np.ndarray:
     up = np.sin(angle(u, np.pi / 2))
-    img = fur(u, up)
-    return mix(img, fill(RED, u), np.clip((v - 0.84) * 10, 0, 1))
+    img = fur(u, up * 1.4)
+    blade = mix(fill(RED_DARK, u), fill(RED, u), np.clip(0.65 + 0.4 * up, 0, 1))
+    return mix(img, blade, np.clip((v - 0.72 - 0.035 * up) * 13, 0, 1))
 
 
 def shoulder(u: np.ndarray, v: np.ndarray) -> np.ndarray:
@@ -84,8 +92,11 @@ def shoulder(u: np.ndarray, v: np.ndarray) -> np.ndarray:
     a = angle(u)
     fwd, up = np.cos(a), np.sin(a)
     img = fur(u, up)
-    sheen = np.clip(-fwd * 2.2 - 0.2, 0, 1) * band(up, -0.1, 1.1, 0.35) * np.clip(v * 2.5 - 0.5, 0, 1)
-    return mix(img, fill(MAUVE, u), np.clip(sheen, 0, 1) * 0.9)
+    ridge = 0.46 - 0.5 * v - 0.55 * v**2
+    breadth = np.clip(np.sin(np.pi * v), 0, 1) ** 0.75
+    patch = band(up, ridge, 1.08 * breadth, 0.22) * np.clip((-fwd - 0.24) * 2.1, 0, 1)
+    light = np.clip(0.76 + 0.19 * up - 0.16 * v, 0, 1)
+    return mix(img, fill(MAUVE, u), patch * light)
 
 
 def arm(u: np.ndarray, v: np.ndarray) -> np.ndarray:
@@ -101,8 +112,9 @@ def claw(u: np.ndarray, v: np.ndarray) -> np.ndarray:
 
 
 def horn(u: np.ndarray, v: np.ndarray) -> np.ndarray:
-    img = mix(fill(RED_DARK, u), fill(RED, u), np.clip(v * 2.2, 0, 1))
-    return mix(img, fill(RED_LIGHT, u), np.clip(v * 1.6 - 0.9, 0, 1) * 0.5)
+    ridge = np.cos(angle(u) - 0.45 * v)
+    img = mix(fill(RED_DARK, u), fill(RED, u), np.clip(0.25 + v * 1.65 + 0.28 * ridge, 0, 1))
+    return mix(img, fill(RED_LIGHT, u), np.clip(0.35 * v + 0.45 * ridge**8, 0, 1) * (0.25 + v * 0.75))
 
 
 def ear(u: np.ndarray, v: np.ndarray) -> np.ndarray:
@@ -112,8 +124,9 @@ def ear(u: np.ndarray, v: np.ndarray) -> np.ndarray:
 
 
 def mane(u: np.ndarray, v: np.ndarray) -> np.ndarray:
-    img = mix(fill(MANE, u), fill(MANE_TIP, u), np.clip(v * 1.7 - 0.45, 0, 1))
-    return mix(img, fill("#fff0a0", u), np.clip(np.sin(angle(u)), 0, 1) * np.clip(0.6 - v, 0, 1) * 0.6)
+    fold = np.cos(angle(u) * 2 - v * 0.75)
+    img = mix(fill(MANE, u), fill(MANE_TIP, u), np.clip((v - 0.47) * 2.2 + 0.2 * fold, 0, 1))
+    return mix(img, fill("#fff0a0", u), 0.43 * np.clip(-fold, 0, 1) ** 2 * (1 - v))
 
 
 def fang(u: np.ndarray, v: np.ndarray) -> np.ndarray:
@@ -125,13 +138,15 @@ def eye(u: np.ndarray, v: np.ndarray) -> np.ndarray:
     a = angle(u)
     img = fill("#fbf6f0", u)
     img = mix(img, fill("#e2c8d8", u), np.clip((0.6 - v) * 2, 0, 1) * 0.6)
-    img = mix(img, fill("#b0221c", u), np.clip((v - 0.8) * 30, 0, 1))
-    img = mix(img, fill("#6a0c10", u), np.clip((v - 0.85) * 30, 0, 1) * np.clip(np.sin(a), 0, 1) * 0.6)
-    img = mix(img, fill("#14060a", u), np.clip((v - 0.9) * 30, 0, 1))
-    for cu, cv, r in ((0.6, 0.9, 0.04), (0.38, 0.94, 0.02)):
-        d = np.hypot((u - cu) * 1.4, v - cv)
-        img = mix(img, fill("#ffffff", u), np.clip((r - d) / 0.01, 0, 1))
-    return img
+    radius = 2 * np.sqrt(v * (1 - v))
+    x, y = radius * np.cos(a), radius * np.sin(a)
+    facing = v > 0.5
+    iris = mix(fill("#b0221c", u), fill(RED_LIGHT, u), np.clip(-y + 0.1, 0, 1) * 0.75)
+    img = mix(img, fill("#6a0c10", u), np.clip((0.75 - radius) * 48, 0, 1) * facing)
+    img = mix(img, iris, np.clip((0.675 - radius) * 40, 0, 1) * facing)
+    img = mix(img, fill("#14060a", u), np.clip((0.49 - radius) * 42, 0, 1) * facing)
+    glint = np.hypot(x - 0.26, y - 0.32)
+    return mix(img, fill("#ffffff", u), np.clip((0.18 - glint) * 28, 0, 1) * facing)
 
 
 def blotches(u: np.ndarray, v: np.ndarray, scale: float, seed: int) -> np.ndarray:
@@ -153,67 +168,84 @@ def camo(u: np.ndarray, v: np.ndarray, base: str, scale: float, seed: int) -> np
 def hull(u: np.ndarray, v: np.ndarray) -> np.ndarray:
     """Camouflage on the deck, darker green down the sides and underneath."""
     up = np.sin(angle(u))
-    img = camo(u, v, CAMO, 2.0, 7)
+    img = camo(u, (v - 0.34) / 0.66, CAMO, 1.35, 7)
     img = mix(img, fill(CAMO_DARK, u), np.clip(0.3 - up, 0, 1) * 0.9)
-    # The flat back end, seen between the fenders from the chase camera, is in shadow.
-    return mix(img, fill("#16301c", u), np.clip((0.03 - v) * 60, 0, 1))
+    height = np.clip(v / 0.30, 0, 1)
+    plate = camo(u, height * 0.5, CAMO_DARK, 0.7, 7)
+    edge = (np.abs(2 * u - 1) ** 6 + np.abs(2 * height - 1) ** 6) ** (1 / 6)
+    plate = mix(plate, fill("#16301c", u), 0.25 * (1 - height) + 0.55 * np.clip((edge - 0.86) * 10, 0, 1))
+    return np.where((v < 0.32)[..., None], plate, img)
 
 
 def fender(u: np.ndarray, v: np.ndarray) -> np.ndarray:
     """Mint on top with faint camouflage, darker down the sides, rivets along the outer edge."""
     a = angle(u)
     up = np.sin(a)
-    side = np.clip(0.55 - up, 0, 1) * np.clip(np.cos(a) * -3, 0, 1)
-    img = mix(fill(MINT, u), camo(u, v, MINT_DARK, 3.0, 11), np.full_like(u, 0.25))
-    img = mix(img, camo(u, v, CAMO, 3.0, 5), side)
-    rivet = band(np.mod(v * 12, 1), 0.5, 0.18, 0.04) * band(up, 0.3, 0.12, 0.04) * side
-    img = mix(img, fill("#eafff0", u), rivet * 0.8)
-    # The flat ends take their colour from the first and last rows: plain mint, the back end paler, as it reads
-    # bright in the original's chase view.
-    img = mix(img, fill(MINT, u), np.clip((v - 0.97) * 40, 0, 1))
-    return mix(img, fill("#d4f6dc", u), np.clip((0.03 - v) * 40, 0, 1))
+    side = np.clip(0.66 - up, 0, 1)
+    img = mix(fill(MINT, u), camo(u, v, MINT_DARK, 1.3, 11), np.full_like(u, 0.20))
+    img = mix(img, camo(u, v, MINT_DARK, 1.25, 5), side * 0.9)
+    lip = band(up, -0.33, 0.13, 0.05)
+    img = mix(img, fill(CAMO_DARK, u), lip * 0.65 + np.clip(-up - 0.5, 0, 1))
+    fastener = np.hypot((np.mod(v * 6, 1) - 0.5) * 3.4, up - 0.05)
+    img = mix(img, fill(CAMO_DARK, u), np.clip((0.125 - fastener) * 18, 0, 1))
+    img = mix(img, fill(MINT, u), np.clip((0.085 - fastener) * 22, 0, 1))
+    end = np.clip((0.026 - np.minimum(v, 1 - v)) * 48, 0, 1)
+    return mix(img, mix(fill(MINT_DARK, u), fill(MINT, u), np.full_like(u, 0.63)), end)
 
 
 def grille(u: np.ndarray, v: np.ndarray) -> np.ndarray:
     """Mint front plate with two pairs of dark slots, the "II II" grille seen in the select screen."""
-    img = mix(fill(MINT, u), fill(MINT_DARK, u), np.clip((0.3 - v) * 2, 0, 1) * 0.6)
-    slots = sum(band(u, c, 0.05, 0.01) for c in (0.3, 0.4, 0.6, 0.7)) * band(v, 0.55, 0.5, 0.03)
-    return mix(img, fill("#1c3a26", u), np.clip(slots, 0, 1))
+    rim = (np.abs(2 * u - 1) ** 5.5 + np.abs(2 * v - 1) ** 5.5) ** (1 / 5.5)
+    img = mix(fill(MINT, u), fill(MINT_DARK, u), 0.38 * (1 - v) + 0.55 * np.clip((rim - 0.85) * 13, 0, 1))
+    for c in (0.291, 0.398, 0.602, 0.709):
+        slot = np.maximum(np.abs(u - c) / 0.031, np.abs(v - 0.54) / 0.26)
+        img = mix(img, fill("#d4f6dc", u), np.clip((1.29 - slot) * 7, 0, 1))
+        img = mix(img, fill(CAMO_DARK, u), np.clip((1.09 - slot) * 8, 0, 1))
+        img = mix(img, fill(TRACK, u), np.clip((0.94 - slot) * 7, 0, 1))
+    return img
 
 
 def track(u: np.ndarray, v: np.ndarray) -> np.ndarray:
-    """The belt. Its straight runs are bare, the pads there are separate parts; the ends show painted pads."""
-    a = angle(u)
-    ends = np.clip((np.abs(np.cos(a)) - 0.55) * 6, 0, 1)
-    pads = band(np.mod(u * 48, 1), 0.5, 0.55, 0.08) * band(v, 0.5, 0.86, 0.04)
-    img = mix(fill(TRACK, u), fill(PAD, u), pads * ends)
-    return mix(img, fill("#0e1610", u), band(v, 0.5, 0.06, 0.02) * 0.6)
+    edge = np.minimum(v, 1 - v)
+    return mix(fill(TRACK, u), fill("#0e1610", u), np.clip((0.18 - edge) * 6, 0, 1))
 
 
 def track_side(u: np.ndarray, v: np.ndarray) -> np.ndarray:
     """Side faces of the tracks: dark green with a lighter rim and a row of rivets above the road wheels."""
-    edge = np.clip(1 - np.minimum(np.minimum(u, 1 - u) * 3, np.minimum(v, 1 - v)) * 9, 0, 1)
-    img = mix(fill("#24452c", u), fill("#3c6c46", u), edge * 0.8)
-    rivets = band(np.mod(u * 9, 1), 0.5, 0.2, 0.05) * band(v, 0.86, 0.08, 0.03)
-    return mix(img, fill("#d8e8d0", u), rivets)
+    radius = (np.abs(2 * u - 1) ** 5 + np.abs(2 * v - 1) ** 5) ** 0.2
+    img = mix(fill("#24452c", u), fill(TRACK, u), np.clip((radius - 0.68) * 5, 0, 1))
+    img = mix(img, fill("#557a5c", u), band(radius, 0.79, 0.038, 0.035) * (0.30 + 0.38 * v))
+    rivets = np.hypot((np.mod(u * 8, 1) - 0.5) * 0.43, v - 0.81)
+    return mix(img, fill("#d8e8d0", u), np.clip((0.025 - rivets) * 65, 0, 1) * (radius < 0.76) * 0.7)
 
 
 def wheel(u: np.ndarray, v: np.ndarray) -> np.ndarray:
     """Road wheel hubs: dark green discs with a pale rim of bolts, the light dots along the original's tracks, so
     their turning shows from the side."""
     a = angle(u)
-    img = mix(fill("#557a5c", u), fill("#1a2a1e", u), np.clip((0.55 - v) * 6, 0, 1))
-    bolts = band(np.mod(a / (2 * np.pi) * 6, 1), 0.5, 0.3, 0.06) * band(v, 0.7, 0.1, 0.03)
-    img = mix(img, fill("#dfe8d4", u), bolts)
-    return mix(img, fill("#c8d4bc", u), np.clip((v - 0.92) * 14, 0, 1))
+    img = mix(fill(TRACK, u), fill("#557a5c", u), np.clip((v - 0.12) * 5, 0, 1))
+    img = mix(img, fill("#1a2a1e", u), band(v, 0.4, 0.1, 0.04) * 0.7)
+    bolt = np.hypot((np.mod(a / (2 * np.pi) * 5, 1) - 0.5) * 0.83, (v - 0.48) * 2)
+    img = mix(img, fill("#dfe8d4", u), np.clip((0.12 - bolt) * 22, 0, 1))
+    return mix(img, fill("#c8d4bc", u), np.clip((v - 0.75) * 12, 0, 1) * 0.8)
 
 
 def pad(u: np.ndarray, v: np.ndarray) -> np.ndarray:
-    return mix(fill(PAD, u), fill("#6e6038", u), np.clip(-np.sin(angle(u)), 0, 1) * 0.6)
+    face = np.clip(np.sin(angle(u, 0)) * 0.65 + 0.48, 0, 1)
+    img = mix(fill("#6e6038", u), fill(PAD, u), 0.3 + 0.7 * face)
+    return mix(img, fill(TRACK, u), band(v, 0.5, 0.07, 0.06) * 0.8)
 
 
 def lamp(u: np.ndarray, v: np.ndarray) -> np.ndarray:
-    return mix(fill("#e6b888", u), fill("#fff4dc", u), np.clip((v - 0.6) * 3, 0, 1))
+    rim = mix(fill(CAMO_DARK, u), fill(MINT_DARK, u), band(v, 0.19, 0.09, 0.06))
+    lens = mix(fill("#e6b888", u), fill("#fff4dc", u), np.clip(0.08 + (1 - v) * np.cos(angle(u)) + 0.53 * v, 0, 1))
+    return mix(rim, lens, np.clip((v - 0.35) * 35, 0, 1))
+
+
+def exhaust(u: np.ndarray, v: np.ndarray) -> np.ndarray:
+    lip = band(v, 0.48, 0.15, 0.025)
+    pipe = mix(fill("#557a5c", u), fill("#9aa0a8", u), 0.7 * lip + 0.16 * (1 + np.sin(angle(u))))
+    return mix(pipe, fill("#0e1610", u), np.clip((v - 0.57) * 18, 0, 1))
 
 
 def metal(u: np.ndarray, v: np.ndarray) -> np.ndarray:
@@ -221,7 +253,8 @@ def metal(u: np.ndarray, v: np.ndarray) -> np.ndarray:
 
 
 def knob(u: np.ndarray, v: np.ndarray) -> np.ndarray:
-    return mix(fill("#b4d834", u), fill("#f2ff9a", u), np.clip((v - 0.55) * 3, 0, 1))
+    img = mix(fill("#b4d834", u), fill("#f2ff9a", u), np.clip((v - 0.55) * 2.25, 0, 1))
+    return mix(img, fill(CAMO_DARK, u), np.clip((0.24 - v) * 5, 0, 1) * 0.77)
 
 
 PAINTERS: dict[str, Painter] = {
@@ -247,6 +280,7 @@ PAINTERS: dict[str, Painter] = {
     "pad": pad,
     "lamp": lamp,
     "metal": metal,
+    "exhaust": exhaust,
     "knob": knob,
 }
 
@@ -254,7 +288,8 @@ SIZES: dict[str, tuple[int, int]] = {
     "torso": (384, 320),
     "head": (320, 288),
     "hull": (256, 256),
-    "track": (384, 96),
+    "track": (64, 64),
+    "exhaust": (48, 64),
     "track_side": (256, 96),
     "fender": (128, 256),
     "shoulder": (192, 160),
