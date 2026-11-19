@@ -16,7 +16,7 @@ import math
 
 from mathutils import Vector
 
-from pipeline.geometry import Part, box, claw, curve, ellipse, ellipsoid, flat, line, loft, mirror, patch, superellipse
+from pipeline.geometry import Part, box, claw, curve, ellipse, ellipsoid, flat, lathe, loft, mirror, superellipse
 from pipeline.scene import BoneSpec
 from pipeline.weights import along, rigid
 
@@ -154,22 +154,29 @@ def head_parts() -> list[Part]:
             lambda t: curve([(0, 0.2), (0.6, 0.16), (1, 0.06)], t),
         ),
         16,
-        10,
+        8,
     )
     parts = [rigid(skull(), "head"), rigid(jaw, "jaw")]
     left: list[Part] = []
-    fang = claw("fang", "fang", (0.25, -1.12, 2.28), (0.08, -0.2, 1), 0.27, 0.065, (0, -1, 0))
+    fang = loft(
+        "fang",
+        "fang",
+        [(0.265, -1.09, 2.245), (0.289, -1.18, 2.32), (0.302, -1.22, 2.45), (0.283, -1.21, 2.56)],
+        ellipse(lambda t: 0.073 * (1 - t**1.55) + 0.002, lambda t: 0.065 * (1 - t) + 0.002),
+        8,
+        6,
+    )
     left.append(rigid(fang, "jaw"))
     centre, look = eye()
-    ball = ellipsoid("eye", "eye", centre, (0.07, 0.17, 0.18), axis=look, around=14, along=7)
+    ball = ellipsoid("eye", "eye", centre + look * 0.018, (0.086, 0.19, 0.186), axis=look, around=16, along=8)
     ball.outline = False
     left.append(rigid(ball, "eye.L"))
     side = Vector((0, 0, 1)).cross(look).normalized()
     brow = loft(
         "brow",
         "head",
-        [centre + look * 0.05 + Vector((0, 0, 0.17 + s * 0.3)) + side * s for s in (0.2, 0.08, -0.04, -0.18)],
-        ellipse(lambda t: 0.08 * math.sin(math.pi * (0.15 + 0.7 * t)) + 0.02, lambda t: 0.05 * math.sin(math.pi * (0.15 + 0.7 * t)) + 0.015),
+        [centre + look * (0.06 - 2.5 * s**2) + Vector((0, 0, 0.154 + s * 0.35)) + side * s for s in (0.225, 0.09, -0.045, -0.21)],
+        ellipse(lambda t: 0.024 + 0.082 * math.sin(math.pi * t), lambda t: 0.018 + 0.043 * math.sin(math.pi * t)),
         8,
         6,
     )
@@ -179,8 +186,8 @@ def head_parts() -> list[Part]:
     horn = loft(
         "horn",
         "horn",
-        [(0.32, -0.66, 2.98), (0.44, -0.66, 3.24), (0.5, -0.54, 3.5), (0.44, -0.38, 3.66)],
-        ellipse(lambda t: 0.13 * (1 - t) ** 0.8 + 0.008, lambda t: 0.12 * (1 - t) ** 0.8 + 0.008),
+        [(0.335, -0.62, 2.965), (0.49, -0.665, 3.18), (0.58, -0.59, 3.41), (0.565, -0.48, 3.57), (0.49, -0.345, 3.71)],
+        ellipse(lambda t: 0.157 * (1 - t) ** 0.75 + 0.003, lambda t: 0.133 * (1 - t) ** 0.82 + 0.003),
         10,
         10,
         (0, -1, 0),
@@ -193,11 +200,11 @@ def head_parts() -> list[Part]:
     # The mane: flame-shaped locks from the brow up and back between the horns, yellow at the root, orange at the tip.
     for i, (x, y, z, d, length) in enumerate(
         (
-            (0.0, -0.8, 3.0, (0, 0.45, 1), 0.46),
-            (0.13, -0.7, 3.04, (0.3, 0.6, 1), 0.42),
-            (-0.13, -0.7, 3.04, (-0.3, 0.6, 1), 0.42),
-            (0.0, -0.56, 3.08, (0, 0.45, 1), 0.6),
-            (0.0, -0.36, 3.06, (0, 0.65, 1), 0.48),
+            (0.0, -0.85, 2.91, (0, 0.34, 1), 0.425),
+            (0.12, -0.685, 3.0, (0.38, 0.76, 1), 0.52),
+            (-0.12, -0.685, 3.0, (-0.38, 0.76, 1), 0.52),
+            (0.0, -0.65, 3.025, (0, 0.5, 1), 0.68),
+            (0.0, -0.36, 3.025, (0, 0.86, 1), 0.49),
         )
     ):
         lock = loft(
@@ -208,7 +215,7 @@ def head_parts() -> list[Part]:
                 Vector((x, y, z)) + Vector(d).normalized() * length * 0.5 + Vector((0, 0.06, 0)),
                 Vector((x, y, z)) + Vector(d).normalized() * length + Vector((0, 0.2, -0.04)),
             ],
-            superellipse(lambda t: 0.1 * (1 - t) ** 0.7 + 0.006, lambda t: 0.16 * (1 - t) ** 0.8 + 0.006, 2.4),
+            ellipse(lambda t: 0.139 * (1 - t**1.6) + 0.003, lambda t: 0.156 * (1 - t) ** 0.88 + 0.003),
             8,
             6,
             (0, -1, 0),
@@ -225,28 +232,46 @@ def torso_parts() -> list[Part]:
     rx = [(0, 0.4), (0.12, 0.66), (0.4, 0.8), (0.66, 0.9), (0.86, 0.64), (1, 0.38)]
     front = [(0, 0.36), (0.12, 0.56), (0.4, 0.66), (0.66, 0.56), (0.86, 0.4), (1, 0.3)]
     back = [(0, 0.36), (0.12, 0.5), (0.4, 0.58), (0.66, 0.68), (0.86, 0.5), (1, 0.34)]
-    body = loft("torso", "torso", path, ellipse(lambda t: curve(rx, t), lambda t: curve(front, t), lambda t: curve(back, t)), 24, 20, (0, -1, 0))
+    body = loft("torso", "torso", path, ellipse(lambda t: curve(rx, t), lambda t: curve(front, t), lambda t: curve(back, t)), 24, 16, (0, -1, 0))
     along(body, [("hips", 0), ("chest", 0.42), ("neck", 0.86)], 0.08)
     parts = [body]
     # A row of red spines down the middle of the back.
-    for i, (y, z, length) in enumerate(((0.24, 2.6, 0.34), (0.5, 2.3, 0.32), (0.72, 1.98, 0.3), (0.86, 1.64, 0.26))):
-        spine = claw(f"spine{i}", "horn", (0, y, z), (0, 1, 0.55), length, 0.12, (0, 0.2, 1))
+    for i, (y, z, size) in enumerate(((0.235, 2.6, 1.05), (0.52, 2.33, 1), (0.73, 2.01, 0.88), (0.88, 1.68, 0.73))):
+        spine = loft(
+            f"spine{i}",
+            "horn",
+            [(0, y, z), (0, y + 0.22 * size, z + 0.13 * size), (0, y + 0.38 * size, z + 0.38 * size)],
+            ellipse(lambda t, size=size: size * (0.128 * (1 - t**1.25) + 0.003), lambda t, size=size: size * (0.16 * (1 - t) + 0.003)),
+            8,
+            4,
+        )
         parts.append(rigid(spine, "chest" if i < 2 else "hips"))
     return parts
 
 
 def tail_parts() -> list[Part]:
-    t = J["tail"]
+    path = [Vector(p) + Vector((x, y, 0)) for p, (x, y) in zip(J["tail"], ((0, 0), (-0.06, 0), (-0.08, 0.06), (-0.035, 0.085), (0.07, 0.105)), strict=True)]
+    path.append(path[-1] + Vector((0.19, 0.095, -0.12)))
     tail = loft(
-        "tail", "tail", t, ellipse(lambda v: 0.17 * (1 - v) ** 0.6 + 0.05, lambda v: 0.16 * (1 - v) ** 0.6 + 0.05), 10, 16, (0, 1, 0.3), seam=math.pi / 2
+        "tail", "tail", path, ellipse(lambda v: 0.225 * (1 - v) ** 0.68 + 0.004, lambda v: 0.196 * (1 - v) ** 0.62 + 0.004), 12, 16, (0, 0, 1), seam=math.pi / 2
     )
-    along(tail, [(f"tail{i + 1}", i / 4) for i in range(4)], 0.06)
-    tip = claw("tail_tip", "horn", t[-1], (0, 0.1, -1), 0.22, 0.08, (0, 1, 0))
-    return [tail, rigid(tip, "tail4")]
+    along(tail, [("tail1", 0), ("tail2", 0.24), ("tail3", 0.46), ("tail4", 0.7)], 0.06)
+    return [tail]
 
 
 def arm_parts() -> list[Part]:
-    shoulder = ellipsoid("shoulder", "shoulder", (1.1, 0.12, 2.1), (0.6, 0.6, 0.54), axis=(1, 0.1, 0.25), around=16, along=10)
+    shoulder = loft(
+        "shoulder",
+        "shoulder",
+        [(0.49, 0.09, 2.2), (0.89, 0.14, 2.235), (1.24, 0.1, 2.16), (1.49, -0.035, 2.04), (1.65, -0.16, 1.93)],
+        ellipse(
+            lambda t: curve([(0, 0.25), (0.27, 0.54), (0.55, 0.61), (0.8, 0.49), (1, 0.19)], t),
+            lambda t: curve([(0, 0.17), (0.35, 0.44), (0.62, 0.50), (0.83, 0.39), (1, 0.13)], t),
+            lambda t: curve([(0, 0.23), (0.35, 0.46), (0.67, 0.5), (1, 0.18)], t),
+        ),
+        18,
+        10,
+    )
     rigid(shoulder, "arm.L")
     arm = loft(
         "arm",
@@ -254,7 +279,7 @@ def arm_parts() -> list[Part]:
         [J["shoulder"], (1.34, -0.16, 1.9), J["elbow"], (1.04, -0.86, 1.6), J["wrist"]],
         ellipse(lambda t: curve([(0, 0.44), (0.45, 0.34), (0.62, 0.37), (1, 0.25)], t), lambda t: curve([(0, 0.44), (0.45, 0.34), (0.62, 0.37), (1, 0.25)], t)),
         12,
-        14,
+        12,
         (0, 0, 1),
     )
     along(arm, [("arm.L", 0), ("forearm.L", 0.5)], 0.1)
@@ -276,12 +301,12 @@ def leg_parts() -> list[Part]:
         "leg",
         [J["hip"], (0.74, 0.12, 1.32), J["knee"], (0.8, -0.56, 1.22), J["ankle"]],
         ellipse(lambda t: curve([(0, 0.4), (0.5, 0.32), (1, 0.2)], t), lambda t: curve([(0, 0.4), (0.5, 0.32), (1, 0.2)], t)),
-        12,
-        12,
+        10,
+        10,
         (0, 0, 1),
     )
     along(leg, [("thigh.L", 0), ("shin.L", 0.5)], 0.1)
-    foot = ellipsoid("foot", "leg", (0.64, -0.98, 1.06), (0.24, 0.2, 0.12), axis=(0, -1, -0.1), around=12, along=7)
+    foot = ellipsoid("foot", "leg", (0.64, -0.98, 1.06), (0.24, 0.2, 0.12), axis=(0, -1, -0.1), around=10, along=6)
     rigid(foot, "foot.L")
     parts = [leg, foot]
     for i, x in enumerate((-0.12, 0.0, 0.12)):
@@ -301,6 +326,37 @@ def track_point(a: float) -> Vector:
     return Vector((0, y, z))
 
 
+BELT_SEGMENTS = 44
+
+
+def track_shoe(name: str, centre: Vector, normal: Vector, half_span: float, half_length: float, depth: float, bone: str) -> Part:
+    axis = Vector((half_span, 0, 0))
+    shoe = flat(loft(name, "pad", [centre - axis, centre + axis], superellipse(lambda t: half_length, lambda t: depth, 4), 6, 1, up_hint=normal, seam=0), 6)
+    shoe.outline = False
+    return rigid(shoe, bone)
+
+
+def end_pads() -> list[Part]:
+    rim = [track_point(-math.pi / 2 - math.tau * i / BELT_SEGMENTS) for i in range(BELT_SEGMENTS // 2 + 1)]
+    parts = []
+    distance = 0.0
+    station = PAD_RUN + PAD_PITCH
+    for start, end in zip(rim, rim[1:], strict=False):
+        span = (end - start).length
+        tangent = (end - start).normalized()
+        while station < distance + span:
+            p = start.lerp(end, (station - distance) / span)
+            if p.z > TRACK_Z and p.y < 1.08:
+                return parts
+            for sign in (-1, 1):
+                normal = Vector((0, sign * tangent.z, -tangent.y))
+                centre = Vector((TRACK_X, sign * p.y, p.z)) + normal * 0.009
+                parts.append(track_shoe(f"end_pad{len(parts)}", centre, normal, TRACK_WIDTH / 2 + 0.009, 0.062, 0.028, "tank"))
+            station += PAD_PITCH
+        distance += span
+    return parts
+
+
 def track_parts() -> list[Part]:
     """The belt, its two side faces, the road wheel hubs and the pads that slide along the bottom run."""
     inner, outer = TRACK_X - TRACK_WIDTH / 2, TRACK_X + TRACK_WIDTH / 2
@@ -309,46 +365,32 @@ def track_parts() -> list[Part]:
         "track",
         [(inner, 0, TRACK_Z), (outer, 0, TRACK_Z)],
         superellipse(lambda t: TRACK_HALF_LENGTH, lambda t: TRACK_HALF_HEIGHT, TRACK_POWER),
-        44,
-        2,
+        BELT_SEGMENTS,
+        1,
         caps=(False, False),
     )
     belt.outline = True
-    parts = [rigid(belt, "tank")]
-    for name, x in (("track_side", outer), ("track_side_in", inner)):
-
-        def edge(a0: float, a1: float, x: float = x):
-            return lambda t: track_point(a0 + (a1 - a0) * t) + Vector((x, 0, 0))
-
-        # Bottom, front, top and back of the outline, as a Coons patch from the lower front corner round.
-        face = patch(
-            name,
-            "track_side",
-            (
-                edge(-math.pi * 0.75, -math.pi * 0.25),
-                edge(-math.pi * 0.25, math.pi * 0.25),
-                edge(math.pi * 0.75, math.pi * 0.25),
-                edge(-math.pi * 0.75, -math.pi * 1.25),
-            ),
-            12 if x == outer else 6,
-            6 if x == outer else 2,
-        )
-        if x == outer:
-            face.faces = [tuple(reversed(f)) for f in face.faces]
-            face.uvs = [list(reversed(u)) for u in face.uvs]
-        face.outline = False
-        parts.append(rigid(face, "tank"))
+    parts = [rigid(belt, "tank"), *end_pads()]
+    for name, ring in (("track_side", belt.verts[BELT_SEGMENTS:][::-1]), ("track_side_in", belt.verts[:BELT_SEGMENTS])):
+        coords = [(0.5 + p.y / (2 * TRACK_HALF_LENGTH), 0.5 + (p.z - TRACK_Z) / (2 * TRACK_HALF_HEIGHT)) for p in ring]
+        wall = Part(name, "track_side", ring, [tuple(range(len(ring)))], [coords], params=coords, outline=False, closed=False)
+        parts.append(rigid(wall, "tank"))
     for i, y in enumerate(ROAD_WHEELS):
-        hub = ellipsoid(f"wheel{i + 1}", "wheel", (outer, y, TRACK_Z - 0.02), (0.06, WHEEL_RADIUS, WHEEL_RADIUS), axis=(1, 0, 0), around=10, along=4)
+        hub = lathe(
+            f"wheel{i + 1}",
+            "wheel",
+            (outer, y, TRACK_Z - 0.02),
+            (1, 0, 0),
+            [(-0.018, WHEEL_RADIUS), (0.015, WHEEL_RADIUS), (0.036, 0.155), (0.03, 0.082), (0.057, 0.066), (0.057, 0)],
+            10,
+        )
         hub.outline = False
         parts.append(rigid(hub, f"wheel{i + 1}.L"))
     count = round(2 * PAD_RUN / PAD_PITCH)
-    for i in range(count):
+    for i in range(-1, count):
         y = -PAD_RUN + PAD_PITCH * (i + 0.5)
         z = TRACK_Z - TRACK_HALF_HEIGHT * 0.985
-        pad = box(f"pad{i}", "pad", (inner - 0.02, y, z), (outer + 0.02, y, z), 0.055, 0.035, 4.0, 8)
-        pad.outline = False
-        parts.append(rigid(pad, "pads.L"))
+        parts.append(track_shoe(f"pad{i}", Vector((TRACK_X, y, z)), Vector((0, 0, -1)), TRACK_WIDTH / 2 + 0.02, 0.055, 0.035, "pads.L"))
     return parts
 
 
@@ -360,32 +402,66 @@ def hull_parts() -> list[Part]:
         [(0, 1.3, 0.62), (0, 0.6, 0.62), (0, -0.6, 0.62), (0, -1.32, 0.62)],
         superellipse(lambda t: 0.72, lambda t: 0.33, 6.0),
         20,
-        6,
+        3,
         (0, 0, 1),
     )
-    parts = [rigid(flat(hull, 20), "tank")]
-    grille = patch(
-        "grille",
-        "grille",
-        (
-            line((-0.76, -1.36, 0.32), (0.76, -1.36, 0.32)),
-            line((0.76, -1.36, 0.32), (0.76, -1.34, 1.04)),
-            line((-0.76, -1.34, 1.04), (0.76, -1.34, 1.04)),
-            line((-0.76, -1.36, 0.32), (-0.76, -1.34, 1.04)),
-        ),
-        6,
-        4,
-    )
+    hull = flat(hull, 20)
+    for i, (face, uv) in enumerate(zip(hull.faces, hull.uvs, strict=True)):
+        if all(v == 0 for _, v in uv):
+            hull.uvs[i] = [(0.5 + hull.verts[j].x / 1.44, 0.15 + 0.30 * (hull.verts[j].z - 0.62) / 0.66) for j in face]
+        else:
+            hull.uvs[i] = [(u, 0.34 + 0.66 * v) for u, v in uv]
+    parts = [rigid(hull, "tank")]
+    grille = box("grille", "grille", (0, -1.28, 0.67), (0, -1.36, 0.67), 0.763, 0.35, 5.5, 20)
+    grille.uvs = [[(0.5 + grille.verts[i].x / 1.526, 0.5 + (grille.verts[i].z - 0.67) / 0.7) for i in face] for face in grille.faces]
     grille.outline = False
     parts.append(rigid(grille, "tank"))
     left: list[Part] = []
-    fender = box("fender", "fender", (TRACK_X, 1.16, 1.02), (TRACK_X, -1.42, 1.02), 0.3, 0.26, 7.0, 20, 4)
+    fender = box("fender", "fender", (0, 0, 0), (0, -1, 0), 1, 1, 5.5, 16, 5)
+    sections = [
+        (1.18, 1.04, 0.256, 0.146),
+        (1.08, 1.041, 0.29, 0.204),
+        (0.79, 1.045, 0.3, 0.223),
+        (-0.96, 1.045, 0.3, 0.225),
+        (-1.33, 1.022, 0.297, 0.225),
+        (-1.425, 1.014, 0.269, 0.19),
+    ]
+    for p, (_, v) in zip(fender.verts, fender.params, strict=True):
+        y, z, width, height = sections[round(v * (len(sections) - 1))]
+        p.x, p.y, p.z = TRACK_X + p.x * width, y, z + p.z * height
+    fender.uvs = [
+        [(u, (sections[0][0] - fender.verts[i].y) / (sections[0][0] - sections[-1][0])) for (u, _), i in zip(uv, face, strict=True)]
+        for uv, face in zip(fender.uvs, fender.faces, strict=True)
+    ]
     left.append(rigid(fender, "tank"))
-    lamp = ellipsoid("lamp", "lamp", (TRACK_X, -1.43, 1.1), (0.07, 0.13, 0.13), axis=(0, -1, 0), around=10, along=4)
+    lamp = lathe(
+        "lamp",
+        "lamp",
+        (TRACK_X, -1.416, 1.047),
+        (0, -1, 0),
+        [(0, 0.139), (0.027, 0.139), (0.034, 0.118), (0.03, 0.103), (0.055, 0.086), (0.067, 0.051), (0.07, 0)],
+        12,
+    )
+    lamp.outline = False
     left.append(rigid(lamp, "tank"))
-    pipe = flat(loft("exhaust", "metal", [(0.42, 1.24, 0.72), (0.42, 1.4, 0.76)], ellipse(lambda t: 0.08, lambda t: 0.08), 10, 1), 10)
+    pipe = lathe(
+        "exhaust",
+        "exhaust",
+        (0.42, 1.26, 0.72),
+        (0, 1, 0.24),
+        [(0, 0.094), (0.097, 0.09), (0.107, 0.101), (0.158, 0.101), (0.162, 0.068), (0.085, 0.062), (0.08, 0)],
+        10,
+    )
     left.append(rigid(pipe, "tank"))
-    rod = loft("lever", "metal", [LEVER_BASE, LEVER_KNOB], ellipse(lambda t: 0.035, lambda t: 0.035), 6, 2, (0, -1, 0))
+    shaft = LEVER_KNOB - LEVER_BASE
+    rod = lathe(
+        "lever",
+        "metal",
+        LEVER_BASE,
+        shaft,
+        [(0, 0.052), (0.11, 0.052), (0.134, 0.035), (shaft.length - 0.074, 0.035), (shaft.length - 0.063, 0.048), (shaft.length, 0.048)],
+        8,
+    )
     knob = ellipsoid("knob", "knob", LEVER_KNOB + Vector((0, 0, 0.06)), (0.11, 0.11, 0.11), axis=(0, 0, 1), around=8, along=5, up_hint=(0, -1, 0))
     socket = ellipsoid("socket", "metal", LEVER_BASE, (0.07, 0.12, 0.12), axis=(0, 0, 1), around=8, along=3, up_hint=(0, -1, 0))
     for p in (rod, knob, socket):
