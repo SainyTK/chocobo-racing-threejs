@@ -15,7 +15,7 @@ import numpy as np
 
 from pipeline.atlas import Painter, band, fill, hex_rgb, mix, value_noise
 
-from .model import CARPET_POWER
+from .model import CARPET_POWER, HAIR_LOBES
 
 HAIR, HAIR_LIGHT, HAIR_DARK, HAIR_SHADE, HAIR_INSIDE = "#f03aa8", "#ff7ccd", "#a8186a", "#6c1a44", "#40142a"
 SKIN, SKIN_SHADE, CHEEK = "#ffece8", "#f4c4bc", "#ff8aa4"
@@ -65,15 +65,19 @@ def hair(u: np.ndarray, v: np.ndarray) -> np.ndarray:
     down from the crown; the ends are darker and the inside darker still."""
     out = v < 0.5
     down = np.where(out, v * 2, 1.0)
-    # Only fine strands; the locks' shape comes from the model and the toon shading, with no painted ridge lines.
-    groove = 0.75 + 0.25 * strands(u, down, 40)
-    img = mix(fill(HAIR_DARK, u), fill(HAIR, u), 0.55 + 0.45 * groove)
-    img = mix(img, fill(HAIR_LIGHT, u), np.clip(0.4 - np.abs(down - 0.35) * 2.2, 0, 1) * groove * 0.7)
-    # The ends round the nape sit in the hair's own shade, as the PS1's chase view shows them.
-    # u = 0 is the middle of the back. The shade fades out toward the face, where the PS1 shows the bob bright pink.
-    back = np.clip(np.cos(2 * np.pi * u) * 1.2 + 0.3, 0, 1)
-    img = mix(img, fill(HAIR_SHADE, u), np.clip((down - 0.4) * 2.4, 0, 1) * 0.9 * back)
-    img = mix(img, fill(HAIR_INSIDE, u), np.clip((down - 0.7) * 3, 0, 1) * 0.5 * back)
+    azimuth = 2 * np.pi * u
+    back = np.clip(0.27 + 0.83 * np.cos(azimuth), 0, 1)
+    flow = u + 0.08 * (1 - down) ** 2 + 0.015 * np.sin(2 * azimuth + down * 3)
+    blade = 0.5 + 0.5 * np.cos(2 * np.pi * HAIR_LOBES * flow)
+    fibre = strands(flow, down, 22)
+    img = mix(fill(HAIR_DARK, u), fill(HAIR, u), 0.65 + 0.24 * blade + 0.11 * fibre)
+    gloss_height = 0.44 + 0.13 * np.sin(azimuth + 0.55) + 0.045 * blade
+    gloss = np.exp(-(((down - gloss_height) / (0.07 + 0.07 * blade)) ** 2))
+    img = mix(img, fill(HAIR_LIGHT, u), gloss * (0.13 + 0.54 * blade**1.6) * (0.86 + 0.14 * fibre))
+    shadow_depth = np.clip((down - 0.44 - 0.12 * blade) * 2.65, 0, 1)
+    img = mix(img, fill(HAIR_DARK, u), shadow_depth * (0.24 + 0.24 * (1 - blade)))
+    img = mix(img, fill(HAIR_SHADE, u), shadow_depth * back * (0.97 - 0.28 * blade))
+    img = mix(img, fill(HAIR_INSIDE, u), np.clip((down - 0.82) * 5, 0, 1) * back * 0.44)
     return np.where(out[..., None], img, mix(fill(HAIR_INSIDE, u), fill(HAIR_DARK, u), np.clip((1 - v) * 3, 0, 1) * 0.5))
 
 
@@ -90,10 +94,13 @@ def skin(u: np.ndarray, v: np.ndarray) -> np.ndarray:
     a = angle(u)
     front, side = np.sin(a), np.cos(a)
     img = mix(fill(SKIN, u), fill(SKIN_SHADE, u), np.clip((np.abs(side) - 0.6) * 2, 0, 1) * 0.5 + np.clip((0.15 - v) * 4, 0, 1) * 0.4)
-    for s in (-1, 1):
-        d = np.hypot((side - s * 0.5) * 2.6, (v - 0.32) * 5.2)
-        img = mix(img, fill(CHEEK, u), np.clip(1 - d, 0, 1) ** 1.5 * (front > 0) * 0.75)
-    return img
+    cheek = np.exp(-(((np.abs(side) - 0.55) / 0.24) ** 2) - ((v - 0.267) / 0.081) ** 2)
+    img = mix(img, fill(CHEEK, u), cheek * (front > 0) * 0.68)
+    across = (np.abs(side) - 0.405) / 0.158
+    arch = 0.52 + 0.026 * (1 - across**2) - 0.011 * across
+    thickness = np.clip(1 - across**2, 0, 1) ** 0.65 * 0.016
+    brow = np.clip((thickness - np.abs(v - arch)) * 230, 0, 1)
+    return mix(img, fill(HAIR_SHADE, u), brow * (front > 0) * 0.9)
 
 
 def eye(u: np.ndarray, v: np.ndarray) -> np.ndarray:
@@ -103,14 +110,18 @@ def eye(u: np.ndarray, v: np.ndarray) -> np.ndarray:
     a = angle(u)
     r = np.sqrt(np.clip(1 - (2 * np.maximum(v, 0.5) - 1) ** 2, 0, 1))
     x, y = np.cos(a) * r, np.sin(a) * r
-    img = fill("#fbfbff", u)
-    # The iris fills the eye's height, so the white only shows at the sides, as in the PS1 select screen.
-    iris = np.hypot(x / 0.66, (y + 0.08) / 0.98)
-    img = mix(img, mix(fill(IRIS, u), fill(IRIS_DARK, u), np.clip(y * 0.7 + 0.2, 0, 1)), np.clip((1 - iris) * 14, 0, 1))
-    img = mix(img, fill(PUPIL, u), np.clip((0.42 - iris) * 14, 0, 1))
-    for cx, cy, size in ((0.22, 0.3, 0.18), (-0.2, -0.42, 0.09)):
-        img = mix(img, fill("#ffffff", u), np.clip((size - np.hypot(x - cx, y - cy)) * 40, 0, 1))
-    lash = np.clip((y - 0.74 + 0.1 * x * x) * 12, 0, 1)
+    img = mix(fill("#fffaf3", u), fill(WHITE_SHADE, u), np.clip(y - 0.15, 0, 1) * 0.62)
+    iris = np.hypot(x / 0.69, (y + 0.04) / 0.93)
+    img = mix(img, fill(PUPIL, u), np.clip((1 - iris) * 24, 0, 1))
+    green = mix(fill(IRIS, u), fill(IRIS_DARK, u), np.clip(0.43 + 0.86 * y, 0, 1))
+    bounce = np.exp(-(((iris - 0.68) / 0.23) ** 2)) * np.clip(-y * 2.6, 0, 1)
+    green = mix(green, fill("#a2e477", u), 0.85 * bounce)
+    img = mix(img, green, np.clip((0.86 - iris) * 17, 0, 1))
+    pupil = np.hypot(x / 0.33, (y - 0.08) / 0.53)
+    img = mix(img, fill(PUPIL, u), np.clip((1 - pupil) * 17, 0, 1))
+    for cx, cy, size in ((0.21, 0.27, 0.197), (-0.16, -0.44, 0.075)):
+        img = mix(img, fill("#ffffff", u), np.clip((size - np.hypot(x - cx, y - cy)) * 34, 0, 1))
+    lash = np.clip((y - 0.67 + 0.28 * x**2) * 19, 0, 1)
     return mix(img, fill(LASH, u), np.maximum(lash, (v < 0.5) * 1.0))
 
 
@@ -126,9 +137,10 @@ def zigzag(x: np.ndarray, count: int) -> np.ndarray:
 
 def cloth(u: np.ndarray, v: np.ndarray, folds: int) -> np.ndarray:
     """White cloth: soft vertical folds and a fine weave, a little darker underneath."""
-    img = mix(fill(WHITE, u), fill(WHITE_SHADE, u), np.clip((value_noise(u, v, folds, folds, rows=2) - 0.45) * 2, 0, 1) * 0.6)
-    weave = (np.sin(2 * np.pi * u * 180) * np.sin(2 * np.pi * v * 120) > 0.6) * 0.08
-    return mix(img, fill(WHITE_FOLD, u), np.broadcast_to(weave, u.shape))
+    gather = value_noise(u, v, folds, folds, rows=2)
+    phase = 2 * np.pi * folds * u + 1.4 * np.sin(angle(u) + 1.8 * v) + 1.1 * v
+    valley = (0.5 + 0.5 * np.cos(phase)) ** 3.5
+    return mix(fill(WHITE, u), fill(WHITE_FOLD, u), valley * (0.18 + 0.38 * gather))
 
 
 def robe(u: np.ndarray, v: np.ndarray) -> np.ndarray:
@@ -173,7 +185,19 @@ def ball(base: str, light: str, dark: str) -> Painter:
 def staff(u: np.ndarray, v: np.ndarray) -> np.ndarray:
     """The gold shaft with darker bands, as the PS1 staff's ornate shaft reads."""
     img = shaded(GOLD, GOLD_LIGHT, GOLD_DARK)(u, v)
-    return mix(img, fill(GOLD_DARK, u), (np.mod(v * 9, 1) < 0.18) * 0.7)
+    ring = np.mod(v * 9, 1)
+    img = mix(img, fill(GOLD_LIGHT, u), band(ring, 0.22, 0.14, 0.08) * 0.42)
+    return mix(img, fill(GOLD_DARK, u), band(ring, 0.095, 0.16, 0.06) * 0.62)
+
+
+def orb(u: np.ndarray, v: np.ndarray) -> np.ndarray:
+    axis = 2 * v - 1
+    section = np.sqrt(np.clip(1 - axis**2, 0, 1))
+    height, forward = np.sin(angle(u)) * section, -np.cos(angle(u)) * section
+    light = 0.87 * height + 0.35 * axis + 0.34 * forward
+    img = mix(fill(ORB_DARK, u), fill(ORB, u), np.clip(0.6 + light * 0.85, 0, 1))
+    img = mix(img, fill(ORB_LIGHT, u), np.clip((light - 0.83) * 6, 0, 1) ** 2)
+    return mix(img, fill("#eef8ff", u), np.clip((light - 0.967) * 50, 0, 1))
 
 
 def pendant(u: np.ndarray, v: np.ndarray) -> np.ndarray:
@@ -232,7 +256,7 @@ PAINTERS: dict[str, Painter] = {
     "shoe": shaded(SHOE, SHOE_LIGHT, TRIM_DARK),
     "staff": staff,
     "gold": shaded(GOLD, GOLD_LIGHT, GOLD_DARK),
-    "orb": ball(ORB, ORB_LIGHT, ORB_DARK),
+    "orb": orb,
     "tie": ball(ORB, ORB_LIGHT, ORB_DARK),
     "tuft": tuft,
     "carpet": carpet,
